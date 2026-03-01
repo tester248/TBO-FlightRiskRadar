@@ -39,15 +39,34 @@ Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** 
 
 ## 🚀 Features
 
-### 1. Flight Search + Risk Analysis (`/flight-intelligence`)
-- Search live flights origin → destination → date via **TBO Air API** (UAT)
-- Each result gets a **0–100 risk score** combining:
-  - **Historical delay rate** (AeroDataBox airport delay statistics)
-  - **Weather risk** (OpenWeather 5-day forecast, 0–100 converted score)
-  - **Route frequency score** (derived from airport delay index)
-  - **Airline performance** (on-time rate from AeroDataBox)
-- Auto-fill origin & destination from flight number via `/api/lookup-flight`
-- Risk badge: 🟢 Low / 🟡 Moderate / 🔴 High
+### 1. Flight Intelligence (`/flight-intelligence`) — AI-powered risk analysis
+
+The flagship feature. Two search modes — no manual origin/destination required.
+
+**Tab 1 — Track by Flight Number**
+- Enter any IATA flight number (e.g. `EK203`, `AI101`, `6E2341`)
+- **AeroDataBox** auto-resolves: airline, origin/destination city + IATA, scheduled/revised dep & arr, aircraft type, status
+- A **FlightHeader card** shows the full route with a live status badge (Scheduled / In Flight / Delayed / Cancelled)
+- Risk analysis triggers automatically — no extra button press needed
+- Risk bands: 🟢 Low (0–39) / 🟡 Moderate (40–69) / 🔴 High (70–100)
+- Groq AI recommendation displayed directly under the score
+
+**Tab 2 — Search Route + Compare**
+- 3 inputs: Origin IATA code | Destination IATA code | Date
+- Calls **TBO Air API** for live fare inventory — real flights, real prices
+- Each result row shows: airline, flight number, departure → arrival time, duration, stops, price (₹/AED), risk badge
+- "Deep Analysis" on any row runs the full risk engine for that exact flight
+- Popular route presets: Delhi↔Dubai, London→Delhi, Delhi→Mumbai
+
+**Shared risk engine (both tabs):**
+- **0–100 risk score** combining AeroDataBox historical delay rate, OpenWeather forecast, airline performance, route congestion
+- 9-factor breakdown with impact bars (core + enhanced categories)
+- Groq Llama 3.3 70B AI narrative summary + recommendation
+- Supplementary stats: refund risk, layover risk, fatigue score, red-eye penalty
+- Live congestion multiplier from AeroDataBox airport delay index
+- Insurance recommendation (recommended / optional) with reason
+- Trip Confidence Score, What-If Simulator, Explainable AI panel, Drift Indicator, Confidence Timeline, Recovery Panel, Arrival Readiness
+- Data attribution: `Live · AeroDataBox + OpenWeather + Groq AI`
 
 ### 2. Price Calendar (`/api/tbo-calendar`)
 - Returns cheapest available fare per day for any route + month
