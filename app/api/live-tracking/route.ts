@@ -113,33 +113,6 @@ function validateRequest(body: unknown): {
   return { valid: true, flightNumber: obj.flightNumber.trim().toUpperCase(), date }
 }
 
-// ─── Simulation helper ──────────────────────────────────────────────────────
-
-function simulateFallback(flightNumber: string, date: string): FlightTrackData & { originCoord: Coordinate; destCoord: Coordinate; originCode: string; destCode: string } {
-  const route = resolveRoute(flightNumber)
-  const origin = AIRPORTS[route.origin] ?? AIRPORTS.DXB
-  const destination = AIRPORTS[route.destination] ?? AIRPORTS.DEL
-
-  // Build a "departure time" for today at the scheduled hour
-  const depHour = route.departureHour
-  const departureDate = new Date(`${date}T${String(depHour).padStart(2, '0')}:00:00Z`)
-  const distKm = haversineDistance(origin, destination)
-  let progress = autoProgress(departureDate.getTime(), distKm)
-
-  // For demo purposes: if the calculated progress is 0 (not departed)
-  // or 1 (already landed), place the aircraft mid-flight using a
-  // time-varying value so the position drifts realistically on each poll.
-  if (progress <= 0 || progress >= 1) {
-    // Cycle between 15% and 85% over a 10-minute window
-    const cycleMs = 10 * 60 * 1000
-    const phase = (Date.now() % cycleMs) / cycleMs // 0–1
-    progress = 0.15 + phase * 0.70                  // 0.15–0.85
-  }
-
-  const track = simulateFlightTrack(origin, destination, progress)
-  return { ...track, originCoord: origin, destCoord: destination, originCode: route.origin, destCode: route.destination }
-}
-
 // ─── Route handler ──────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
@@ -218,16 +191,78 @@ export async function POST(request: NextRequest) {
 
     // ── 4. Fallback to simulation ───────────────────────────────
     console.info(`[live-tracking] No live data for ${flightNumber} — using simulation.`)
-    const simData = simulateFallback(flightNumber, date)
-    const { originCoord, destCoord, originCode, destCode, ...trackOnly } = simData
+
+    // Try to get real route info from lookup-flight so simulation uses correct airports
+    let simOriginCode: string | null = null
+    let simDestCode: string | null = null
+    let simScheduledDep: string | null = null
+    let simScheduledArr: string | null = null
+    let simAirline: string | null = null
+    try {
+      const lookupRes = await fetch(
+        `https://aerodatabox.p.rapidapi.com/flights/number/${encodeURIComponent(flightNumber)}?withAircraftImage=false&withLocation=false&withFlightPlan=false`,
+        { headers: { 'x-rapidapi-key': process.env.RAPIDAPI_KEY!, 'x-rapidapi-host': 'aerodatabox.p.rapidapi.com' }, signal: AbortSignal.timeout(5000) }
+      )
+      if (lookupRes.ok) {
+        const lookupData = await lookupRes.json() as Array<{
+          departure?: { airport?: { iata?: string }; scheduledTime?: { utc?: string } }
+          arrival?: { airport?: { iata?: string }; scheduledTime?: { utc?: string } }
+          airline?: { name?: string }
+        }>
+        if (Array.isArray(lookupData) && lookupData.length > 0) {
+          simOriginCode = lookupData[0].departure?.airport?.iata?.toUpperCase() ?? null
+          simDestCode = lookupData[0].arrival?.airport?.iata?.toUpperCase() ?? null
+          simScheduledDep = lookupData[0].departure?.scheduledTime?.utc ?? null
+          simScheduledArr = lookupData[0].arrival?.scheduledTime?.utc ?? null
+          simAirline = lookupData[0].airline?.name ?? null
+        }
+      }
+    } catch { /* proceed with synthetic route */ }
+
+    // Override resolveRoute with real data if we got it
+    let simRoute = resolveRoute(flightNumber)
+    if (simOriginCode && AIRPORTS[simOriginCode]) simRoute = { ...simRoute, origin: simOriginCode }
+    if (simDestCode && AIRPORTS[simDestCode]) simRoute = { ...simRoute, destination: simDestCode }
+
+    const originCoordSim = AIRPORTS[simRoute.origin] ?? AIRPORTS.DXB
+    const destCoordSim = AIRPORTS[simRoute.destination] ?? AIRPORTS.DEL
+
+    // Use real scheduled times for auto-progress if available
+    let progress: number
+    if (simScheduledDep && simScheduledArr) {
+      const dep = new Date(simScheduledDep).getTime()
+      const arr = new Date(simScheduledArr).getTime()
+      const now = Date.now()
+      const raw = arr > dep ? (now - dep) / (arr - dep) : 0.5
+      progress = Math.max(0.05, Math.min(0.95, raw))
+      if (progress <= 0.05 || progress >= 0.95) {
+        const cycleMs = 10 * 60 * 1000
+        progress = 0.15 + ((Date.now() % cycleMs) / cycleMs) * 0.70
+      }
+    } else {
+      const depHour = simRoute.departureHour
+      const departureDate = new Date(`${date}T${String(depHour).padStart(2, '0')}:00:00Z`)
+      const distKm = haversineDistance(originCoordSim, destCoordSim)
+      progress = autoProgress(departureDate.getTime(), distKm)
+      if (progress <= 0 || progress >= 1) {
+        const cycleMs = 10 * 60 * 1000
+        progress = 0.15 + ((Date.now() % cycleMs) / cycleMs) * 0.70
+      }
+    }
+
+    const trackOnly = simulateFlightTrack(originCoordSim, destCoordSim, progress)
 
     return NextResponse.json({
       success: true,
       data: trackOnly,
+      source: 'simulation',
       route: {
-        origin: { code: originCode, ...originCoord },
-        destination: { code: destCode, ...destCoord },
+        origin: { code: simRoute.origin, ...originCoordSim },
+        destination: { code: simRoute.destination, ...destCoordSim },
       },
+      ...(simAirline ? { airline: simAirline } : {}),
+      ...(simScheduledDep ? { scheduledDep: simScheduledDep } : {}),
+      ...(simScheduledArr ? { scheduledArr: simScheduledArr } : {}),
       timestamp: new Date().toISOString(),
     })
   } catch (error: unknown) {

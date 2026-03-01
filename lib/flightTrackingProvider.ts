@@ -145,12 +145,24 @@ interface AeroLivePosition {
   heading: number
 }
 
+// Response shape for /flights/number/{id} (undated, no {date} segment)
 interface AeroFlightEntry {
   status: string
+  number?: string
   airline?: { name?: string; iata?: string }
-  departure?: { airport?: AeroAirport; scheduledTimeUtc?: string; actualTimeUtc?: string; revisedTimeUtc?: string }
-  arrival?: { airport?: AeroAirport; scheduledTimeUtc?: string; actualTimeUtc?: string; revisedTimeUtc?: string }
+  departure?: {
+    airport?: AeroAirport
+    scheduledTime?: { utc?: string; local?: string }
+    revisedTime?: { utc?: string; local?: string }
+    terminal?: string
+  }
+  arrival?: {
+    airport?: AeroAirport
+    scheduledTime?: { utc?: string; local?: string }
+  }
   live?: AeroLivePosition | null
+  aircraft?: { model?: string; reg?: string }
+  greatCircleDistance?: { km?: number }
 }
 
 // ─── Status mapper ──────────────────────────────────────────────────────────
@@ -213,8 +225,9 @@ export async function fetchFlightTrack(
 
   try {
     const encoded = encodeURIComponent(flightNumber.toUpperCase())
-    // withLocation=true requests live GPS when aircraft is airborne
-    const url = `https://aerodatabox.p.rapidapi.com/flights/number/${encoded}/${dateKey}?withLocation=true`
+    // Use undated endpoint — same as lookup-flight which is known to work with this key.
+    // The dated endpoint (/flights/number/{id}/{date}) requires a higher-tier subscription.
+    const url = `https://aerodatabox.p.rapidapi.com/flights/number/${encoded}?withAircraftImage=false&withLocation=true&withFlightPlan=false`
 
     const res = await fetch(url, {
       method: 'GET',
@@ -245,9 +258,10 @@ export async function fetchFlightTrack(
     const airlineName   = flight.airline?.name ?? ''
     const originCoord   = getCoord(originIata)
     const destCoord     = getCoord(destIata)
-    const scheduledDep  = flight.departure?.scheduledTimeUtc ?? null
-    const scheduledArr  = flight.arrival?.scheduledTimeUtc ?? null
-    const actualDep     = flight.departure?.actualTimeUtc ?? flight.departure?.revisedTimeUtc ?? null
+    // Undated endpoint field shape: scheduledTime.utc / revisedTime.utc
+    const scheduledDep  = flight.departure?.scheduledTime?.utc ?? null
+    const scheduledArr  = flight.arrival?.scheduledTime?.utc ?? null
+    const actualDep     = flight.departure?.revisedTime?.utc ?? scheduledDep
 
     let latitude: number
     let longitude: number
@@ -307,6 +321,10 @@ export async function fetchFlightTrack(
     const enriched: EnrichedFlightTrack = {
       latitude, longitude, altitude, speed, heading,
       status, updatedAt: Date.now(), isSimulated,
+      positionType:
+        flight.live && (flight.live.latitude !== 0 || flight.live.longitude !== 0) ? 'live-gps' :
+        (status === 'on-ground' || status === 'landed') ? 'on-ground' :
+        'schedule-interpolated',
       originCode: originIata,
       destCode:   destIata,
       originName: flight.departure?.airport?.name ?? getAirportName(originIata),

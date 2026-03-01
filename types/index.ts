@@ -365,6 +365,7 @@ export interface FlightTrackData {
   status: FlightTrackStatus
   updatedAt: number
   isSimulated: boolean
+  positionType?: 'live-gps' | 'schedule-interpolated' | 'on-ground' | 'simulated'
 }
 
 export interface FlightTrackRequest {

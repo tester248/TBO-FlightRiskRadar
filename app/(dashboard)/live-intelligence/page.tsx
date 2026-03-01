@@ -167,7 +167,7 @@ export default function LiveIntelligencePage() {
       <div>
         <h1 className="text-xl font-bold text-neutral-100 sm:text-2xl">Live Intelligence</h1>
         <p className="mt-1 text-sm text-neutral-400">
-          Real-time flight tracking via OpenSky Network + AeroDataBox with simulation fallback.
+          Live flight tracking via AeroDataBox — real GPS position when airborne, schedule-based interpolation otherwise.
         </p>
       </div>
 
@@ -282,14 +282,21 @@ export default function LiveIntelligencePage() {
                 </div>
               )}
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {trackData?.isSimulated && (
-                  <Badge variant="warning" className="text-[10px]">Simulated</Badge>
+                {trackData?.positionType === 'live-gps' && (
+                  <Badge variant="success" className="text-[10px]">• Live GPS · AeroDataBox</Badge>
                 )}
-                {dataSource === 'opensky' && !trackData?.isSimulated && (
+                {trackData?.positionType === 'schedule-interpolated' && (
+                  <Badge variant="brand" className="text-[10px]">~ Schedule-based · AeroDataBox</Badge>
+                )}
+                {trackData?.positionType === 'on-ground' && (
+                  <Badge variant="neutral" className="text-[10px]">▤ On Ground · AeroDataBox</Badge>
+                )}
+                {(trackData?.positionType === 'simulated' || trackData?.isSimulated) && (
+                  <Badge variant="warning" className="text-[10px]">△ Simulated</Badge>
+                )}
+                {/* Legacy source badges if positionType not set */}
+                {!trackData?.positionType && dataSource === 'opensky' && (
                   <Badge variant="success" className="text-[10px]">Live · OpenSky ADS-B</Badge>
-                )}
-                {dataSource === 'aerodatabox' && !trackData?.isSimulated && (
-                  <Badge variant="success" className="text-[10px]">Live · AeroDataBox</Badge>
                 )}
               </div>
             </Card>

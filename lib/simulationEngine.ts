@@ -164,6 +164,7 @@ export function simulateFlightTrack(
     status: statusFromProgress(p),
     updatedAt: Date.now(),
     isSimulated: true,
+    positionType: 'simulated' as const,
   }
 }
 
