@@ -4,7 +4,7 @@ import { queryRouteDelays } from '@/lib/kaggleDelays'
 import { getAirportDelays, getFlightDelayStats, getFlightSchedule } from '@/lib/aerodatabox'
 import { calculateEnhancedRisk } from '@/lib/riskEngine'
 import { getAirportWeather, calculateWeatherRisk, isOpenWeatherAvailable } from '@/lib/openweather'
-import { searchHotels, isTBOHotelAvailable } from '@/lib/tboHotel'
+import { searchHotels, isTBOHotelAvailable, type HotelSearchResults } from '@/lib/tboHotel'
 
 // ─── City-name → IATA lookup (shared by hotel + weather executors) ───────────
 
@@ -487,23 +487,26 @@ async function executeSearchHotels(args: Record<string, unknown>) {
         success: true,
         data: {
           hotels: [],
-          message: `No hotels found for ${location} from ${checkIn} to ${checkOut}`,
+          message: `No hotel options found for ${location} from ${checkIn} to ${checkOut}. Try adjusting dates.`,
           totalFound: 0,
         },
       }
     }
 
+    // Detect if these are curated fallback results
+    const isFallback = !!(results as HotelSearchResults & { isFallback?: boolean }).isFallback
+
     // Format hotels for AI response
     const formattedHotels = results.hotels.map((hotel) => ({
       name: hotel.hotelName,
       address: hotel.address,
-      rating: hotel.rating + ' stars',
+      rating: hotel.rating ? `${hotel.rating} stars` : 'Rating unavailable',
       price: `${hotel.currency} ${hotel.minPrice.toLocaleString()} per night`,
       refundable: hotel.refundable,
       amenities: hotel.amenities.slice(0, 5).join(', ') || 'Standard amenities',
       distanceFromAirport: hotel.distanceFromAirport 
         ? `${hotel.distanceFromAirport.toFixed(1)} km` 
-        : 'Distance unavailable',
+        : undefined,
     }))
 
     return {
@@ -514,7 +517,10 @@ async function executeSearchHotels(args: Record<string, unknown>) {
         location,
         checkIn,
         checkOut,
-        message: `Found ${results.totalCount} hotels in ${location}. Showing top ${formattedHotels.length}.`,
+        message: isFallback
+          ? `Showing ${formattedHotels.length} curated hotel options in ${location}. These are representative properties — live availability may vary.`
+          : `Found ${results.totalCount} hotels in ${location}. Showing top ${formattedHotels.length}.`,
+        source: isFallback ? 'curated' : 'live',
         searchId: results.searchId,
       },
     }
