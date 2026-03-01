@@ -437,6 +437,9 @@ export default function FlightIntelligencePage() {
   const [groqBriefing, setGroqBriefing] = useState<GroqBriefing | null>(null)
   const [briefingLoading, setBriefingLoading] = useState(false)
 
+  // Tracks which TBO flight card currently has an expanded inline analysis
+  const [activeTBOFlightKey, setActiveTBOFlightKey] = useState<string | null>(null)
+
   // ── Flight number lookup ──────────────────────────────
 
   // Auto-run lookup when arriving from ItineraryConnector
@@ -500,6 +503,7 @@ export default function FlightIntelligencePage() {
     setIntel(null)
     setConfidence(null)
     setGroqBriefing(null)
+    setActiveTBOFlightKey(null)
 
     try {
       const res = await fetch('/api/tbo-search', {
@@ -674,6 +678,7 @@ export default function FlightIntelligencePage() {
 
   const handleTBOAnalyze = useCallback(async (flight: TBOFlight) => {
     setFareQuote(null)
+    setActiveTBOFlightKey(flight.resultIndex ?? flight.flightNumber)
     // Step 1: confirm fare via FareQuote before deep analysis
     if (flight.traceId && flight.resultIndex) {
       setFareQuoteLoading(true)
@@ -1026,23 +1031,253 @@ export default function FlightIntelligencePage() {
               </div>
 
               <div className="space-y-2">
-                {tboFlights.map((flight, i) => (
-                  <TBOFlightCard
-                    key={flight.resultIndex ?? i}
-                    flight={flight}
-                    onAnalyze={handleTBOAnalyze}
-                    analyzing={analyzing}
-                    fareQuoteLoading={fareQuoteLoading}
-                  />
-                ))}
+                {tboFlights.map((flight, i) => {
+                  const flightKey = flight.resultIndex ?? String(i)
+                  const isActive = activeTBOFlightKey === flightKey
+                  return (
+                    <div key={flightKey}>
+                      <div className={cn(
+                        'rounded-2xl transition-all',
+                        isActive && 'ring-2 ring-indigo-500/50',
+                      )}>
+                        <TBOFlightCard
+                          flight={flight}
+                          onAnalyze={handleTBOAnalyze}
+                          analyzing={analyzing}
+                          fareQuoteLoading={fareQuoteLoading && isActive}
+                        />
+                      </div>
+
+                      {/* ── Inline analysis results for this flight ── */}
+                      {isActive && (
+                        <div className="mt-1 overflow-hidden rounded-b-2xl border border-t-0 border-indigo-500/20 bg-neutral-900/80 px-5 pb-5 pt-4 space-y-4">
+                          {/* Analyzing spinner */}
+                          {analyzing && (
+                            <div className="flex items-center gap-3 py-4">
+                              <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent flex-shrink-0" />
+                              <div>
+                                <p className="text-sm font-semibold text-neutral-200">Running risk analysis…</p>
+                                <p className="text-xs text-neutral-500">AeroDataBox · OpenWeather · FAA · State Dept · GPSJam</p>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Error */}
+                          {analyzeError && !analyzing && (
+                            <p className="rounded-lg border border-red-800 bg-red-500/10 px-3 py-2 text-sm text-red-400">{analyzeError}</p>
+                          )}
+
+                          {/* Fare quote */}
+                          {fareQuote && !analyzing && (
+                            <div className={cn(
+                              'rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3',
+                              fareQuote.isPriceChanged ? 'border-amber-700 bg-amber-500/10' : 'border-emerald-800 bg-emerald-500/10',
+                            )}>
+                              <div className="flex items-center gap-3">
+                                <span className="text-lg">{fareQuote.isPriceChanged ? '⚠️' : '✅'}</span>
+                                <div>
+                                  <p className={cn('text-xs font-semibold', fareQuote.isPriceChanged ? 'text-amber-400' : 'text-emerald-400')}>
+                                    {fareQuote.isPriceChanged ? 'Price changed since search' : 'Fare confirmed — price held'}
+                                  </p>
+                                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                                    {fareQuote.isRefundable ? '✓ Refundable' : '✗ Non-refundable'}
+                                    {fareQuote.lastTicketDate && ` · Book by ${fareQuote.lastTicketDate}`}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-6">
+                                <div className="text-right">
+                                  <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Base fare</p>
+                                  <p className="text-sm font-semibold text-neutral-200">{fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}{fareQuote.baseFare.toLocaleString()}</p>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Taxes</p>
+                                  <p className="text-sm font-semibold text-neutral-200">{fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}{fareQuote.tax.toLocaleString()}</p>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Total</p>
+                                  <p className={cn('text-base font-bold', fareQuote.isPriceChanged ? 'text-amber-300' : 'text-emerald-300')}>
+                                    {fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}{fareQuote.offeredFare.toLocaleString()}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Groq AI Briefing */}
+                          {(briefingLoading || groqBriefing) && !analyzing && (
+                            <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/60 to-neutral-900 p-5">
+                              <div className="mb-4 flex items-center gap-3">
+                                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600/25 text-base">🤖</div>
+                                <div>
+                                  <p className="text-sm font-semibold text-neutral-100">AI Risk Briefing</p>
+                                  <p className="text-[11px] text-neutral-500">Groq · Llama 3.3 70B</p>
+                                </div>
+                                <span className="ml-auto rounded-full bg-indigo-600/20 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-400">Groq AI</span>
+                              </div>
+                              {briefingLoading && !groqBriefing && (
+                                <div className="space-y-2 animate-pulse">
+                                  <div className="h-4 w-3/4 rounded bg-neutral-800" />
+                                  <div className="h-3 w-full rounded bg-neutral-800" />
+                                  <div className="h-3 w-5/6 rounded bg-neutral-800" />
+                                </div>
+                              )}
+                              {groqBriefing && (
+                                <div className="space-y-4">
+                                  <div className="rounded-xl border border-indigo-500/20 bg-indigo-600/10 px-4 py-2.5">
+                                    <p className="text-sm font-semibold leading-snug text-indigo-200">{groqBriefing.verdict}</p>
+                                  </div>
+                                  <p className="text-sm leading-relaxed text-neutral-300">{groqBriefing.briefing}</p>
+                                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    {groqBriefing.keyRisks?.length > 0 && (
+                                      <div>
+                                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-neutral-500">Key Risks</p>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {groqBriefing.keyRisks.map((r, ri) => (
+                                            <span key={ri} className="rounded-full border border-red-800/50 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-300">{r}</span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                    {groqBriefing.actionItems?.length > 0 && (
+                                      <div>
+                                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-neutral-500">Action Items</p>
+                                        <ul className="space-y-1">
+                                          {groqBriefing.actionItems.map((item, ai) => (
+                                            <li key={ai} className="flex items-start gap-2 text-[12px] text-neutral-300">
+                                              <span className="mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[9px] font-bold text-emerald-400">{ai + 1}</span>
+                                              {item}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Full risk results */}
+                          {result && !analyzing && analyzeTarget && (
+                            <div className="space-y-5">
+                              {/* Context strip */}
+                              <div className="flex items-center justify-between rounded-xl bg-indigo-600/10 border border-indigo-500/20 px-4 py-2.5 flex-wrap gap-2">
+                                <div className="flex items-center gap-3 text-sm">
+                                  <span className="font-mono font-bold text-indigo-400">{analyzeTarget.flightNumber}</span>
+                                  <span className="text-neutral-400">{analyzeTarget.origin}</span>
+                                  <span className="text-neutral-600">→</span>
+                                  <span className="text-neutral-400">{analyzeTarget.destination}</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs text-neutral-500">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                  Live · AeroDataBox + OpenWeather + FAA + GPSJam + Groq AI
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                                {/* Score card */}
+                                <Card variant="default" padding="lg">
+                                  <CardHeader>
+                                    <CardTitle>Risk Score</CardTitle>
+                                    <CardDescription>{analyzeTarget.flightNumber} · {analyzeTarget.origin} → {analyzeTarget.destination}</CardDescription>
+                                  </CardHeader>
+                                  <CardContent>
+                                    <RiskMeter score={result.overallScore} />
+                                    <div className={cn('mt-5 space-y-2 rounded-xl p-4', result.overallScore >= 70 ? 'bg-red-500/15' : result.overallScore >= 40 ? 'bg-amber-500/15' : 'bg-emerald-500/15')}>
+                                      <p className={cn('text-xs font-semibold', result.overallScore >= 70 ? 'text-red-400' : result.overallScore >= 40 ? 'text-amber-400' : 'text-emerald-400')}>AI Recommendation</p>
+                                      <p className={cn('text-sm', result.overallScore >= 70 ? 'text-red-300' : result.overallScore >= 40 ? 'text-amber-300' : 'text-emerald-300')}>{result.recommendation}</p>
+                                    </div>
+                                    {result.insuranceRecommendation && (
+                                      <div className="mt-4 rounded-xl border border-neutral-800 p-4">
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-sm">🛡️</span>
+                                          <p className="text-xs font-semibold text-neutral-300">Insurance: {result.insuranceRecommendation.recommended ? 'Recommended' : 'Optional'}</p>
+                                        </div>
+                                        <p className="mt-1 text-xs text-neutral-400">{result.insuranceRecommendation.reason}</p>
+                                      </div>
+                                    )}
+                                    {result.congestionMultiplier > 1 && (
+                                      <div className="mt-3 flex items-center gap-2 rounded-lg bg-violet-500/15 px-3 py-2 text-xs text-violet-400">
+                                        <span>📡</span>
+                                        Live congestion ×{result.congestionMultiplier.toFixed(2)}
+                                      </div>
+                                    )}
+                                    <div className="mt-5 flex flex-col gap-2">
+                                      <Button variant="secondary" size="sm" onClick={handleSaveTrip}>Save to trip history</Button>
+                                      {savedMsg && <p className="text-xs text-emerald-400">{savedMsg}</p>}
+                                    </div>
+                                  </CardContent>
+                                </Card>
+
+                                {/* Factors */}
+                                <div className="space-y-3 lg:col-span-2">
+                                  <h2 className="text-detail font-semibold text-neutral-300">Core risk factors</h2>
+                                  {result.factorBreakdown.filter(f => f.category === 'core').map(factor => <FactorBar key={factor.name} factor={factor} />)}
+                                  <h2 className="mt-5 text-detail font-semibold text-neutral-300">Enhanced analysis</h2>
+                                  {result.factorBreakdown.filter(f => f.category === 'supplementary').map(factor => <FactorBar key={factor.name} factor={factor} />)}
+                                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                    {[{label:'Refund Risk',value:result.refundabilityRisk,icon:'💳'},{label:'Layover Risk',value:result.layoverRisk,icon:'⏱️'},{label:'Fatigue',value:result.fatigueScore,icon:'😴'},{label:'Red-Eye',value:result.redEyePenalty,icon:'🌙'}].map(stat => (
+                                      <div key={stat.label} className="flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-800/70 p-3">
+                                        <span className="text-lg">{stat.icon}</span>
+                                        <div>
+                                          <p className="text-[10px] font-medium text-neutral-400 uppercase tracking-wider">{stat.label}</p>
+                                          <p className={cn('text-lg font-bold', stat.value >= 50 ? 'text-amber-400' : 'text-neutral-100')}>{stat.value}</p>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Confidence + What-If */}
+                              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                                {confidence && (
+                                  <Card variant="default" padding="lg">
+                                    <CardHeader>
+                                      <CardTitle>Trip Confidence Score</CardTitle>
+                                      <CardDescription>How confident should you feel about this trip?</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                      <ConfidenceGauge score={confidence.confidenceScore} level={confidence.level} className="mb-5" />
+                                      <p className="text-xs leading-relaxed text-neutral-400">{confidence.summary}</p>
+                                      <RiskBreakdownPanel className="mt-5" title="Confidence Breakdown" items={buildImpactItems(result, confidence)} />
+                                    </CardContent>
+                                  </Card>
+                                )}
+                                <WhatIfSimulator baseFlightRisk={result.overallScore} baseCongestion={Math.round((result.congestionMultiplier - 1) * 50)} destinationSafety={70} />
+                              </div>
+
+                              {/* Travel Intelligence */}
+                              {intel && (
+                                <div className="space-y-5">
+                                  <h2 className="text-detail font-semibold text-neutral-300">Travel Intelligence</h2>
+                                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                                    <DriftIndicator drift={intel.drift} />
+                                    <ArrivalReadinessCard arrival={intel.arrival} />
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                                    <RecoveryPanel recovery={intel.recovery} />
+                                    <ConfidenceTimeline steps={intel.timeline} />
+                                  </div>
+                                  <ExplainablePanel factors={intel.explainableFactors} title="How we calculated your scores" />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </>
           )}
         </div>
       )}
 
-      {/* ── Analysis in progress ── */}
-      {analyzing && (
+      {/* ── Analysis in progress (flight-number mode only) ── */}
+      {mode === 'flight' && analyzing && (
         <Card variant="default" padding="lg">
           <div className="flex flex-col items-center justify-center gap-4 py-8">
             <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
@@ -1056,15 +1291,15 @@ export default function FlightIntelligencePage() {
         </Card>
       )}
 
-      {/* ── Analysis error ── */}
-      {analyzeError && (
+      {/* ── Analysis error (flight-number mode only) ── */}
+      {mode === 'flight' && analyzeError && (
         <div className="rounded-xl border border-red-800 bg-red-500/10 p-4 text-sm text-red-400">
           {analyzeError}
         </div>
       )}
 
-      {/* ── Confirmed Fare Quote ── */}
-      {fareQuote && !analyzing && (
+      {/* ── Confirmed Fare Quote (flight-number mode only) ── */}
+      {mode === 'flight' && fareQuote && !analyzing && (
         <div className={cn(
           'rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3',
           fareQuote.isPriceChanged
@@ -1109,8 +1344,8 @@ export default function FlightIntelligencePage() {
         </div>
       )}
 
-      {/* ── AI Risk Briefing (Groq) ── */}
-      {(briefingLoading || groqBriefing) && !analyzing && (
+      {/* ── AI Risk Briefing (Groq) — flight-number mode only ── */}
+      {mode === 'flight' && (briefingLoading || groqBriefing) && !analyzing && (
         <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/60 to-neutral-900 p-6 shadow-lg">
           {/* Header */}
           <div className="mb-5 flex items-center gap-3">
@@ -1193,8 +1428,8 @@ export default function FlightIntelligencePage() {
         </div>
       )}
 
-      {/* ── Risk results ── */}
-      {result && !analyzing && analyzeTarget && (
+      {/* ── Risk results (flight-number mode only) ── */}
+      {mode === 'flight' && result && !analyzing && analyzeTarget && (
         <>
           {/* Context banner */}
           <div className="rounded-xl bg-indigo-600/10 border border-indigo-500/20 px-4 py-3 flex items-center justify-between flex-wrap gap-2">
@@ -1303,8 +1538,8 @@ export default function FlightIntelligencePage() {
         </>
       )}
 
-      {/* ── Confidence + What-If ── */}
-      {result && !analyzing && (
+      {/* ── Confidence + What-If (flight-number mode only) ── */}
+      {mode === 'flight' && result && !analyzing && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {confidence && (
             <Card variant="default" padding="lg">
@@ -1331,8 +1566,8 @@ export default function FlightIntelligencePage() {
         </div>
       )}
 
-      {/* ── Full Intelligence Panel ── */}
-      {result && !analyzing && intel && (
+      {/* ── Full Intelligence Panel (flight-number mode only) ── */}
+      {mode === 'flight' && result && !analyzing && intel && (
         <div className="space-y-6">
           <h2 className="text-detail font-semibold text-neutral-300">Travel Intelligence</h2>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
