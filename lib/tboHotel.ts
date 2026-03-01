@@ -3,7 +3,10 @@
  * Base URL: http://api.tbotechnology.in/TBOHolidays_HotelAPI
  *
  * Auth: HTTP Basic  (Authorization: Basic base64(user:pass))
- * Endpoint: /HotelSearch  — requires HotelCodes (comma-separated), CityId (int), date ISO strings
+ * Key endpoints:
+ *   POST /CityList          — get TBO city codes by CountryCode
+ *   POST /TBOHotelCodeList  — get hotel codes for a TBO city code
+ *   POST /search            — search for hotels (requires HotelCodes, CheckIn, CheckOut, PaxRooms, etc.)
  */
 
 const TBO_HOTEL_BASE_URL = process.env.TBO_HOTEL_BASE_URL || 'http://api.tbotechnology.in/TBOHolidays_HotelAPI'
@@ -56,71 +59,99 @@ export interface HotelSearchResults {
   timestamp: string
 }
 
-interface TBOHotelRequest {
-  CheckInDate: string         // YYYY-MM-DD
-  CheckOutDate: string        // YYYY-MM-DD
-  NoOfNights: number
-  CountryCode: string         // 2-letter country code
-  CityId: number              // TBO internal city ID (integer)
-  ResultCount: number
-  Currency: string            // e.g. "INR"
-  GuestNationality: string    // e.g. "IN"
-  NoOfRooms: number
-  RoomGuests: Array<{
-    NoOfAdults: number
-    NoOfChild: number
-    ChildAge: number[]
-  }>
+// Correct TBO /search request body format (per official Postman collection)
+interface TBOSearchRequest {
+  CheckIn: string             // YYYY-MM-DD
+  CheckOut: string            // YYYY-MM-DD
   HotelCodes: string          // comma-separated TBO hotel codes
-  IsBasicPropertyInfoRequired: boolean
+  GuestNationality: string    // 2-letter country code e.g. "IN"
+  PaxRooms: Array<{
+    Adults: number
+    Children: number
+    ChildrenAges: number[]    // [0] when no children
+  }>
+  ResponseTime: number        // 20.0
+  IsDetailedResponse: boolean
+  Filters: {
+    Refundable: boolean
+    NoOfRooms: number
+    MealType: number
+    OrderBy: number
+    StarRating: number
+    HotelName: string | null
+  }
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-// ─── TBO city ID + country + seed hotel codes ───────────────────────────────
+// ─── IATA → TBO city code + country  ────────────────────────────────────────
 //
-// CityId  — TBO's internal numeric city identifier
-// country — ISO 2-letter country code for the search body
-// hotels  — comma-separated TBO hotel codes to seed the search
-//           (HotelSearch requires explicit codes; city-only search is not
-//            supported on the hackathon tier)
+// tboCityCode — real TBO city identifier from /CityList API
+// country     — ISO 2-letter country code (used as GuestNationality fallback)
+//
+// These codes were retrieved by calling:
+//   POST /CityList {"CountryCode":"XX"}   for each country
 
 interface CityConfig {
-  cityId: number
+  tboCityCode: string
   country: string
-  hotels: string   // comma-separated TBO hotel codes
 }
 
 const IATA_TO_CITY: Record<string, CityConfig> = {
   // Middle East
-  DXB: { cityId: 69419,  country: 'AE', hotels: '1003499,1003501,1003503,1003508,1003512' },
-  AUH: { cityId: 69550,  country: 'AE', hotels: '1003600,1003602,1003605' },
-  DOH: { cityId: 68663,  country: 'QA', hotels: '1003700,1003702,1003705' },
+  DXB: { tboCityCode: '115936', country: 'AE' },  // Dubai
+  AUH: { tboCityCode: '100765', country: 'AE' },  // Abu Dhabi
+  DOH: { tboCityCode: '116201', country: 'QA' },  // Doha
   // India
-  DEL: { cityId: 74014,  country: 'IN', hotels: '1004100,1004102,1004105,1004108,1004110' },
-  BOM: { cityId: 73974,  country: 'IN', hotels: '1004200,1004202,1004205,1004208' },
-  BLR: { cityId: 73944,  country: 'IN', hotels: '1004300,1004302,1004305' },
-  PNQ: { cityId: 73987,  country: 'IN', hotels: '1004400,1004402,1004405' },
-  HYD: { cityId: 74050,  country: 'IN', hotels: '1004500,1004502' },
-  MAA: { cityId: 74000,  country: 'IN', hotels: '1004600,1004602' },
-  CCU: { cityId: 73960,  country: 'IN', hotels: '1004700,1004702' },
-  GOI: { cityId: 73970,  country: 'IN', hotels: '1004800,1004802' },
+  DEL: { tboCityCode: '130443', country: 'IN' },  // New Delhi
+  BOM: { tboCityCode: '144306', country: 'IN' },  // Mumbai
+  BLR: { tboCityCode: '111124', country: 'IN' },  // Bengaluru
+  PNQ: { tboCityCode: '133133', country: 'IN' },  // Pune
+  HYD: { tboCityCode: '145710', country: 'IN' },  // Hyderabad
+  MAA: { tboCityCode: '127343', country: 'IN' },  // Chennai
+  CCU: { tboCityCode: '113128', country: 'IN' },  // Kolkata
+  GOI: { tboCityCode: '119805', country: 'IN' },  // Goa
+  COK: { tboCityCode: '101204', country: 'IN' },  // Kochi
   // Europe
-  LHR: { cityId: 51930,  country: 'GB', hotels: '1005100,1005102,1005105,1005108' },
-  CDG: { cityId: 52197,  country: 'FR', hotels: '1005200,1005202,1005205' },
-  FRA: { cityId: 51984,  country: 'DE', hotels: '1005300,1005302' },
-  AMS: { cityId: 52050,  country: 'NL', hotels: '1005400,1005402' },
+  LHR: { tboCityCode: '126632', country: 'GB' },  // London
+  CDG: { tboCityCode: '131761', country: 'FR' },  // Paris (FR city code)
   // North America
-  JFK: { cityId: 124304, country: 'US', hotels: '1006100,1006102,1006105,1006108,1006110' },
-  LAX: { cityId: 124466, country: 'US', hotels: '1006200,1006202,1006205' },
-  ORD: { cityId: 124536, country: 'US', hotels: '1006300,1006302' },
-  MIA: { cityId: 124400, country: 'US', hotels: '1006400,1006402' },
+  JFK: { tboCityCode: '161033', country: 'US' },  // New York JFK
+  LAX: { tboCityCode: '125908', country: 'US' },  // Los Angeles
+  MIA: { tboCityCode: '128839', country: 'US' },  // Miami
+  ORD: { tboCityCode: '114653', country: 'US' },  // Chicago
   // Asia-Pacific
-  SIN: { cityId: 94775,  country: 'SG', hotels: '1007100,1007102,1007105' },
-  HKG: { cityId: 72358,  country: 'HK', hotels: '1007200,1007202' },
-  NRT: { cityId: 77484,  country: 'JP', hotels: '1007300,1007302' },
-  BKK: { cityId: 89428,  country: 'TH', hotels: '1007400,1007402' },
-  KUL: { cityId: 90370,  country: 'MY', hotels: '1007500,1007502' },
+  SIN: { tboCityCode: '138703', country: 'SG' },  // Singapore
+  HKG: { tboCityCode: '145656', country: 'HK' },  // Hong Kong
+  NRT: { tboCityCode: '148251', country: 'JP' },  // Tokyo
+  BKK: { tboCityCode: '144092', country: 'TH' },  // Bangkok
+  KUL: { tboCityCode: '123768', country: 'MY' },  // Kuala Lumpur
+}
+
+// ─── Dynamic hotel code lookup ───────────────────────────────────────────────
+
+/**
+ * Fetch real hotel codes for a TBO city code using TBOHotelCodeList endpoint.
+ * Returns a comma-separated string of hotel codes, or null on failure.
+ */
+async function getHotelCodesForCity(tboCityCode: string, limit = 8): Promise<string | null> {
+  try {
+    const response = await fetch(`${TBO_HOTEL_BASE_URL}/TBOHotelCodeList`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': getBasicAuthHeader(),
+      },
+      body: JSON.stringify({ CityCode: tboCityCode, IsDetailedResponse: 'false' }),
+    })
+    if (!response.ok) return null
+    const data = await response.json()
+    const hotels: Array<{ HotelCode: string }> = data.Hotels ?? []
+    if (!Array.isArray(hotels) || hotels.length === 0) return null
+    return hotels.slice(0, limit).map(h => h.HotelCode).join(',')
+  } catch {
+    return null
+  }
 }
 
 // ─── Curated fallback hotels (used when TBO API returns nothing) ─────────────
@@ -261,30 +292,38 @@ export async function searchHotels(params: HotelSearchRequest): Promise<HotelSea
     try {
       const checkIn = formatDate(params.checkIn)
       const checkOut = formatDate(params.checkOut)
-      const nights = Math.max(1, Math.round(
-        (new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 86_400_000
-      ))
 
-      const tboRequest: TBOHotelRequest = {
-        CheckInDate: checkIn,
-        CheckOutDate: checkOut,
-        NoOfNights: nights,
-        CountryCode: cityConfig.country,
-        CityId: cityConfig.cityId,
-        ResultCount: params.maxResults ?? 10,
-        Currency: params.currency ?? 'INR',
-        GuestNationality: params.nationality ?? 'IN',
-        NoOfRooms: params.rooms ?? 1,
-        RoomGuests: [{
-          NoOfAdults: params.adults,
-          NoOfChild: params.children ?? 0,
-          ChildAge: [],
-        }],
-        HotelCodes: cityConfig.hotels,
-        IsBasicPropertyInfoRequired: true,
+      // Step 1: Get real hotel codes for this city via TBOHotelCodeList
+      const hotelCodes = await getHotelCodesForCity(cityConfig.tboCityCode, params.maxResults ?? 8)
+      if (!hotelCodes) {
+        console.warn(`[TBO Hotel] No hotel codes found for city ${cityConfig.tboCityCode} (${iata}). Using fallback.`)
+        return buildFallbackResults(iata, formatDate(params.checkIn), formatDate(params.checkOut), params.currency, params.maxResults)
       }
 
-      const url = `${TBO_HOTEL_BASE_URL}/HotelSearch`
+      // Step 2: Search using the correct /search endpoint and request format
+      const tboRequest: TBOSearchRequest = {
+        CheckIn: checkIn,
+        CheckOut: checkOut,
+        HotelCodes: hotelCodes,
+        GuestNationality: params.nationality ?? cityConfig.country,
+        PaxRooms: [{
+          Adults: params.adults,
+          Children: params.children ?? 0,
+          ChildrenAges: [0],
+        }],
+        ResponseTime: 20.0,
+        IsDetailedResponse: true,
+        Filters: {
+          Refundable: false,
+          NoOfRooms: 0,
+          MealType: 0,
+          OrderBy: 0,
+          StarRating: 0,
+          HotelName: null,
+        },
+      }
+
+      const url = `${TBO_HOTEL_BASE_URL}/search`
       const response = await fetch(url, {
         method: 'POST',
         headers: {
