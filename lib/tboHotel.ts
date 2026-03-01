@@ -76,6 +76,7 @@ const IATA_TO_CITY_CODE: Record<string, string> = {
   DEL: '74014', // New Delhi
   BOM: '73974', // Mumbai
   BLR: '73944', // Bangalore
+  PNQ: '73987', // Pune
   
   // Europe
   LHR: '51930', // London

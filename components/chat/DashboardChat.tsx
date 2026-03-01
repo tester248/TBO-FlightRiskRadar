@@ -5,6 +5,33 @@ import { useChat, type ChatMessage } from '@/hooks/useChat'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
 
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+/** Parse TBO ISO string "2026-03-15T22:50:00" → { time: "22:50", date: "Mar 15" } */
+function parseFlightTime(raw: string): { time: string; date: string } {
+  if (!raw) return { time: '—', date: '' }
+  // Try native Date parse
+  const d = new Date(raw.includes('Z') || raw.includes('+') ? raw : raw + 'Z')
+  if (!isNaN(d.getTime())) {
+    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
+    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+    return { time, date }
+  }
+  // fallback: extract T-part directly
+  const tPart = raw.split('T')[1]
+  return { time: tPart ? tPart.slice(0, 5) : raw, date: raw.slice(0, 10) }
+}
+
+/** +1 / +2 overnight badge when arrival date > departure date */
+function nightOffset(dep: string, arr: string): string {
+  try {
+    const d1 = new Date((dep.includes('Z') || dep.includes('+') ? dep : dep + 'Z').slice(0, 10))
+    const d2 = new Date((arr.includes('Z') || arr.includes('+') ? arr : arr + 'Z').slice(0, 10))
+    const diff = Math.round((d2.getTime() - d1.getTime()) / 86_400_000)
+    return diff > 0 ? `+${diff}` : ''
+  } catch { return '' }
+}
+
 const SUGGESTED_PROMPTS = [
   'Search flights from DXB to DEL on March 15',
   'What\'s the weather in London?',
@@ -201,23 +228,36 @@ function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>
                     Risk: {flight.riskScore || 'N/A'}
                   </Badge>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center items-center mt-1 text-sm bg-neutral-900 p-2 rounded-lg border border-neutral-800 overflow-hidden">
-                   <div className="text-right">
-                      <div className="font-bold">{flight.origin}</div>
-                      <div className="text-xs text-neutral-500">{flight.departureTime}</div>
-                   </div>
-                   <div className="text-xs text-neutral-600 flex flex-col items-center justify-center relative">
-                      <span className="absolute top-1/2 left-0 right-0 h-px bg-neutral-700 -z-10"></span>
-                      <svg className="w-4 h-4 text-neutral-500 bg-neutral-900 px-0.5 transform rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
-                   </div>
-                   <div className="text-left">
-                      <div className="font-bold">{flight.destination}</div>
-                      <div className="text-xs text-neutral-500">{flight.arrivalTime}</div>
-                   </div>
-                </div>
+                {(() => {
+                  const dep = parseFlightTime(flight.departureTime)
+                  const arr = parseFlightTime(flight.arrivalTime)
+                  const overnight = nightOffset(flight.departureTime, flight.arrivalTime)
+                  return (
+                    <div className="grid grid-cols-3 gap-2 text-center items-center mt-1 text-sm bg-neutral-900 p-2 rounded-lg border border-neutral-800 overflow-hidden">
+                      <div className="text-right">
+                        <div className="font-bold text-neutral-100">{flight.origin}</div>
+                        <div className="text-base font-semibold text-white">{dep.time}</div>
+                        <div className="text-[11px] text-neutral-500">{dep.date}</div>
+                      </div>
+                      <div className="text-xs text-neutral-600 flex flex-col items-center justify-center relative">
+                        <span className="absolute top-1/2 left-0 right-0 h-px bg-neutral-700 -z-10"></span>
+                        <svg className="w-4 h-4 text-neutral-500 bg-neutral-900 px-0.5 transform rotate-45" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                        {flight.stops > 0 && <span className="text-[10px] text-neutral-500 mt-1">{flight.stops} stop</span>}
+                      </div>
+                      <div className="text-left">
+                        <div className="font-bold text-neutral-100">{flight.destination}</div>
+                        <div className="text-base font-semibold text-white flex items-center gap-1">
+                          {arr.time}
+                          {overnight && <sup className="text-[10px] text-amber-400 font-bold">{overnight}</sup>}
+                        </div>
+                        <div className="text-[11px] text-neutral-500">{arr.date}</div>
+                      </div>
+                    </div>
+                  )
+                })()}
                 <div className="flex items-center justify-between mt-1">
-                  <span className="text-xs text-neutral-500">{flight.date}</span>
-                  <span className="text-indigo-400 font-bold">{flight.price} {flight.currency}</span>
+                  <span className="text-xs text-neutral-500">{flight.stops === 0 ? 'Non-stop' : `${flight.stops} stop${flight.stops > 1 ? 's' : ''}`}</span>
+                  <span className="text-indigo-400 font-bold">{flight.price?.toLocaleString()} {flight.currency}</span>
                 </div>
               </div>
             ))}

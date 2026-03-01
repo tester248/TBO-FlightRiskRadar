@@ -7,7 +7,7 @@
  * - Caches results for 2 minutes to respect rate limits.
  * - Returns null on any failure (the caller should fall back to simulation).
  *
- * Env var: AERODATABOX_API_KEY (RapidAPI key)
+ * Env var: RAPIDAPI_KEY (RapidAPI key)
  */
 
 import type { FlightTrackData, FlightTrackStatus } from '@/types'
@@ -78,9 +78,9 @@ export async function fetchFlightTrack(
   flightNumber: string,
   date?: string,
 ): Promise<FlightTrackData | null> {
-  const apiKey = process.env.AERODATABOX_API_KEY
+  const apiKey = process.env.RAPIDAPI_KEY
   if (!apiKey) {
-    console.warn('[flightTracking] AERODATABOX_API_KEY is not set — skipping API call.')
+    console.warn('[flightTracking] RAPIDAPI_KEY is not set — skipping API call.')
     return null
   }
 

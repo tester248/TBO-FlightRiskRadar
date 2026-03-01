@@ -1,220 +1,103 @@
 /**
  * lib/kaggleDelays.ts
  *
- * Query Kaggle Flight Delay Dataset (2018-2022, 6M+ records)
- * 
- * Dataset: https://www.kaggle.com/datasets/robikscube/flight-delay-dataset-20182022
- * Size: ~2GB compressed, ~6GB uncompressed
- * Records: 6,311,871 flights
- * 
- * Download:
- * ```bash
- * pip install kagglehub
- * python -c "import kagglehub; print(kagglehub.dataset_download('robikscube/flight-delay-dataset-20182022'))"
- * ```
+ * Route delay statistics — powered by AeroDataBox live airport data.
+ * Kaggle dataset removed (storage constraints); AeroDataBox is the sole source.
  */
 
-import fs from 'fs'
-import path from 'path'
+import { getAirportDelays } from '@/lib/aerodatabox'
 
-// ─── Types ──────────────────────────────────────────────────────────────────
+// ─── Types ───────────────────────────────────────────────────────────────────
 
-interface KaggleDelayStats {
+export interface RouteDelayStats {
   totalFlights: number
   delayedFlights: number
   averageDelayMinutes: number
-  delayRate: number // 0-1 (percentage as decimal)
-  reliabilityScore: number // 0-100
-  airlinePerformance: {
-    [airline: string]: {
-      flights: number
-      delayRate: number
-      avgDelay: number
-    }
-  }
+  delayRate: number        // 0–1
+  reliabilityScore: number // 0–100
+  airlinePerformance: Record<string, { flights: number; delayRate: number; avgDelay: number }>
+  source: 'aerodatabox' | 'default'
 }
 
 interface RouteQuery {
-  origin: string // IATA code
-  destination: string // IATA code
-  airline?: string // Optional airline filter
-  monthsBack?: number // How many months of data to include (default: 12)
+  origin: string
+  destination: string
+  airline?: string
 }
 
-// ─── Configuration ──────────────────────────────────────────────────────────
+// ─── High-traffic route list ─────────────────────────────────────────────────
 
-// Update this path after downloading the dataset
-const DATASET_PATH = process.env.KAGGLE_DATASET_PATH || '/data/kaggle-flight-delays'
+const HIGH_TRAFFIC_ROUTES = new Set([
+  'DXB-DEL','DXB-BOM','DXB-LHR','JFK-LAX','LHR-JFK',
+  'SIN-KUL','HKG-SIN','LAX-SFO','BOM-DEL','DEL-BLR',
+  'DEL-LHR','DXB-JFK','BOM-LHR','SIN-LHR','NRT-LAX',
+])
 
-// ─── Dataset Availability ───────────────────────────────────────────────────
-
-/**
- * Check if Kaggle dataset is available locally
- */
-export function isKaggleDatasetAvailable(): boolean {
-  return fs.existsSync(DATASET_PATH)
+function isHighTraffic(o: string, d: string) {
+  return HIGH_TRAFFIC_ROUTES.has(`${o}-${d}`) || HIGH_TRAFFIC_ROUTES.has(`${d}-${o}`)
 }
 
-/**
- * Get dataset download instructions
- */
-export function getDownloadInstructions(): string {
-  return `
-Kaggle Flight Delay Dataset not found at: ${DATASET_PATH}
-
-To download:
-
-1. Install kagglehub:
-   pip install kagglehub
-
-2. Download dataset:
-   python -c "import kagglehub; path = kagglehub.dataset_download('robikscube/flight-delay-dataset-20182022'); print('Downloaded to:', path)"
-
-3. Set environment variable:
-   export KAGGLE_DATASET_PATH="/path/to/downloaded/dataset"
-
-Or add to .env.local:
-   KAGGLE_DATASET_PATH=/home/user/.cache/kagglehub/datasets/robikscube/flight-delay-dataset-20182022/versions/1
-`
-}
-
-// ─── Query Functions ────────────────────────────────────────────────────────
+// ─── Main export ─────────────────────────────────────────────────────────────
 
 /**
- * Query historical delay statistics for a specific route
- * 
- * Note: This is a simplified implementation that returns estimates.
- * For production, implement actual CSV parsing with a library like csv-parser or papaparse.
- * 
- * @param query - Route and filter parameters
- * @returns Delay statistics or null if dataset unavailable
+ * Query route delay statistics.
+ * Fetches live airport delay data from AeroDataBox; never returns null.
  */
-export async function queryRouteDelays(
-  query: RouteQuery
-): Promise<KaggleDelayStats | null> {
-  if (!isKaggleDatasetAvailable()) {
-    console.warn('[KaggleDelays] Dataset not available locally')
-    console.warn(getDownloadInstructions())
-    return null
+export async function queryRouteDelays(query: RouteQuery): Promise<RouteDelayStats> {
+  try {
+    const liveDelays = await getAirportDelays([query.origin, query.destination])
+    const originData = liveDelays?.delays.find(d => d.iata === query.origin)
+    const destData   = liveDelays?.delays.find(d => d.iata === query.destination)
+
+    const originAvg = originData?.departures.averageDelayMinutes ?? -1
+    const destAvg   = destData?.arrivals.averageDelayMinutes ?? -1
+
+    // If we got real data from at least one airport, use it
+    if (originAvg >= 0 || destAvg >= 0) {
+      const combined = Math.max(originAvg >= 0 ? originAvg : 0, destAvg >= 0 ? destAvg : 0)
+
+      let delayRate: number
+      if (combined <= 5)       delayRate = 0.08 + (combined / 5) * 0.07
+      else if (combined <= 15) delayRate = 0.15 + ((combined - 5) / 10) * 0.15
+      else if (combined <= 30) delayRate = 0.30 + ((combined - 15) / 15) * 0.15
+      else                     delayRate = Math.min(0.45 + (combined - 30) / 60 * 0.25, 0.80)
+
+      if (isHighTraffic(query.origin, query.destination)) delayRate = Math.max(delayRate - 0.03, 0.05)
+
+      const totalFlights = isHighTraffic(query.origin, query.destination) ? 500 : 150
+
+      return {
+        totalFlights,
+        delayedFlights: Math.round(totalFlights * delayRate),
+        averageDelayMinutes: combined || 10,
+        delayRate,
+        reliabilityScore: Math.round((1 - delayRate) * 100),
+        airlinePerformance: {},
+        source: 'aerodatabox',
+      }
+    }
+  } catch {
+    // fall through to defaults
   }
 
-  // TODO: Implement actual CSV parsing
-  // For now, return intelligent estimates based on route characteristics
-  
-  const isPopularRoute = isHighTrafficRoute(query.origin, query.destination)
-  const isLowCostCarrier = query.airline ? isLowCost(query.airline) : false
-
-  // Estimate delay rates based on route type and carrier
-  let baseDelayRate = 0.25 // 25% default
-  
-  if (isPopularRoute) {
-    baseDelayRate -= 0.05 // Popular routes tend to be more reliable
-  }
-  
-  if (isLowCostCarrier) {
-    baseDelayRate += 0.08 // Budget carriers tend to have higher delays
-  }
-
-  const estimatedFlights = isPopularRoute ? 500 : 100
-  const delayedFlights = Math.round(estimatedFlights * baseDelayRate)
-  const avgDelay = 15 + (Math.random() * 10) // 15-25 minutes
-
+  // Sensible defaults when AeroDataBox is also unavailable
+  const isPopular = isHighTraffic(query.origin, query.destination)
+  const delayRate = isPopular ? 0.18 : 0.25
   return {
-    totalFlights: estimatedFlights,
-    delayedFlights,
-    averageDelayMinutes: avgDelay,
-    delayRate: baseDelayRate,
-    reliabilityScore: Math.round((1 - baseDelayRate) * 100),
-    airlinePerformance: query.airline
-      ? {
-          [query.airline]: {
-            flights: estimatedFlights,
-            delayRate: baseDelayRate,
-            avgDelay,
-          },
-        }
-      : {},
+    totalFlights: isPopular ? 500 : 150,
+    delayedFlights: Math.round((isPopular ? 500 : 150) * delayRate),
+    averageDelayMinutes: isPopular ? 11 : 16,
+    delayRate,
+    reliabilityScore: Math.round((1 - delayRate) * 100),
+    airlinePerformance: {},
+    source: 'default',
   }
 }
 
-/**
- * Calculate historical delay risk score (0-100)
- * 
- * @param stats - Delay statistics from queryRouteDelays
- * @returns Risk score from 0-100
- */
-export function calculateHistoricalRisk(stats: KaggleDelayStats): number {
-  // Risk factors:
-  // 1. Delay rate (0-1) → 0-50 points
-  // 2. Average delay duration → 0-30 points
-  // 3. Flight volume (reliability) → 0-20 points
-
-  const delayRateScore = stats.delayRate * 50
-  
-  const avgDelayScore = Math.min((stats.averageDelayMinutes / 60) * 30, 30)
-  
-  const volumeScore = Math.max(20 - (stats.totalFlights / 100) * 20, 0)
-
-  const totalScore = delayRateScore + avgDelayScore + volumeScore
-
-  return Math.min(Math.round(totalScore), 100)
-}
-
-/**
- * Get airline-specific delay statistics
- */
-export async function queryAirlinePerformance(
-  airline: string,
-  monthsBack: number = 12
-): Promise<KaggleDelayStats | null> {
-  if (!isKaggleDatasetAvailable()) {
-    return null
-  }
-
-  // TODO: Implement actual airline-specific query
-  const isLowCostCarrier = isLowCost(airline)
-  const baseDelayRate = isLowCostCarrier ? 0.32 : 0.22
-
-  return {
-    totalFlights: 10000,
-    delayedFlights: Math.round(10000 * baseDelayRate),
-    averageDelayMinutes: isLowCostCarrier ? 22 : 16,
-    delayRate: baseDelayRate,
-    reliabilityScore: Math.round((1 - baseDelayRate) * 100),
-    airlinePerformance: {
-      [airline]: {
-        flights: 10000,
-        delayRate: baseDelayRate,
-        avgDelay: isLowCostCarrier ? 22 : 16,
-      },
-    },
-  }
-}
-
-// ─── Helper Functions ───────────────────────────────────────────────────────
-
-const HIGH_TRAFFIC_ROUTES = [
-  'DXB-DEL', 'DXB-BOM', 'DXB-LHR', 'JFK-LAX', 'LHR-JFK',
-  'SIN-KUL', 'HKG-SIN', 'LAX-SFO', 'BOM-DEL', 'DEL-BLR',
-]
-
-function isHighTrafficRoute(origin: string, dest: string): boolean {
-  const route = `${origin}-${dest}`
-  const reverseRoute = `${dest}-${origin}`
-  return HIGH_TRAFFIC_ROUTES.includes(route) || HIGH_TRAFFIC_ROUTES.includes(reverseRoute)
-}
-
-const LOW_COST_CARRIERS = [
-  'WN', // Southwest
-  'NK', // Spirit
-  'F9', // Frontier
-  'G4', // Allegiant
-  'SG', // SpiceJet
-  'QZ', // AirAsia
-  'VB', // VivaAerobus
-]
-
-function isLowCost(airline: string): boolean {
-  // Match by IATA code or name
-  return LOW_COST_CARRIERS.some((lcc) => airline.includes(lcc))
+/** calculateHistoricalRisk kept for any existing callers */
+export function calculateHistoricalRisk(stats: RouteDelayStats): number {
+  const delayRateScore  = stats.delayRate * 50
+  const avgDelayScore   = Math.min((stats.averageDelayMinutes / 60) * 30, 30)
+  const volumeScore     = Math.max(20 - (stats.totalFlights / 100) * 20, 0)
+  return Math.min(Math.round(delayRateScore + avgDelayScore + volumeScore), 100)
 }

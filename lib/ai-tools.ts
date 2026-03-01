@@ -1,10 +1,66 @@
 import type { ChatCompletionTool } from 'groq-sdk/resources/chat/completions'
 import { searchTBOFlights, type TBOFlightSearchParams } from '@/lib/tboAir'
 import { queryRouteDelays } from '@/lib/kaggleDelays'
-import { getAirportDelays } from '@/lib/aerodatabox'
+import { getAirportDelays, getFlightDelayStats, getFlightSchedule } from '@/lib/aerodatabox'
 import { calculateEnhancedRisk } from '@/lib/riskEngine'
 import { getAirportWeather, calculateWeatherRisk, isOpenWeatherAvailable } from '@/lib/openweather'
 import { searchHotels, isTBOHotelAvailable } from '@/lib/tboHotel'
+
+// ─── City-name → IATA lookup (shared by hotel + weather executors) ───────────
+
+const CITY_NAME_TO_IATA: Record<string, string> = {
+  // India
+  'delhi': 'DEL', 'new delhi': 'DEL',
+  'mumbai': 'BOM', 'bombay': 'BOM',
+  'bangalore': 'BLR', 'bengaluru': 'BLR',
+  'pune': 'PNQ',
+  'hyderabad': 'HYD',
+  'chennai': 'MAA', 'madras': 'MAA',
+  'kolkata': 'CCU', 'calcutta': 'CCU',
+  'goa': 'GOI',
+  'ahmedabad': 'AMD',
+  'kochi': 'COK', 'cochin': 'COK',
+  // Middle East
+  'dubai': 'DXB',
+  'abu dhabi': 'AUH',
+  'doha': 'DOH',
+  // Europe
+  'london': 'LHR',
+  'paris': 'CDG',
+  'frankfurt': 'FRA',
+  'amsterdam': 'AMS',
+  'madrid': 'MAD',
+  'barcelona': 'BCN',
+  'rome': 'FCO',
+  'zurich': 'ZRH',
+  'vienna': 'VIE',
+  // North America
+  'new york': 'JFK', 'nyc': 'JFK',
+  'los angeles': 'LAX',
+  'chicago': 'ORD',
+  'miami': 'MIA',
+  'san francisco': 'SFO',
+  'seattle': 'SEA',
+  'boston': 'BOS',
+  // Asia-Pacific
+  'singapore': 'SIN',
+  'hong kong': 'HKG',
+  'tokyo': 'NRT',
+  'beijing': 'PEK',
+  'shanghai': 'PVG',
+  'seoul': 'ICN',
+  'kuala lumpur': 'KUL',
+  'bangkok': 'BKK',
+  'sydney': 'SYD',
+  'melbourne': 'MEL',
+  'auckland': 'AKL',
+}
+
+/** Resolve city name or IATA code to an IATA code */
+function resolveIATA(input: string): string {
+  const lower = input.trim().toLowerCase()
+  return CITY_NAME_TO_IATA[lower] ?? input.toUpperCase()
+}
 
 // ─── AI Tool Definitions ────────────────────────────────────────────────────
 
@@ -307,7 +363,7 @@ async function executeAnalyzeRisk(args: Record<string, unknown>) {
 }
 
 async function executeGetWeather(args: Record<string, unknown>) {
-  const location = String(args.location || '').toUpperCase()
+  const location = resolveIATA(String(args.location || ''))
   const includeForecast = Boolean(args.forecast)
 
   // Check if OpenWeather API is available
@@ -381,10 +437,11 @@ async function executeGetWeather(args: Record<string, unknown>) {
 }
 
 async function executeSearchHotels(args: Record<string, unknown>) {
-  const location = String(args.location || '').toUpperCase()
+  const rawDest = String(args.destination || args.location || '')
+  const location = resolveIATA(rawDest)
   const checkIn = String(args.checkIn || '')
   const checkOut = String(args.checkOut || '')
-  const adults = Number(args.adults || 1)
+  const adults = Number(args.guests ?? args.adults ?? 1)
 
   // Check if TBO Hotel API is configured
   if (!isTBOHotelAvailable()) {

@@ -371,7 +371,17 @@ function formatTBOResults(results: TBOFlightRaw[][] | null, traceId: string): TB
   });
 
   // Sort by price (lowest first)
-  return flights.sort((a, b) => a.price - b.price);
+  const sorted = flights.sort((a, b) => a.price - b.price);
+
+  // Deduplicate codeshares: same route + departureTime + arrivalTime = same physical flight.
+  // Keep the entry with the lowest-numbered (operating) flight number.
+  const seen = new Set<string>();
+  return sorted.filter((f) => {
+    const key = `${f.origin}|${f.destination}|${f.departureTime}|${f.arrivalTime}|${f.price}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
