@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Sidebar } from './Sidebar'
 import { cn } from '@/lib/utils'
+import { ChatInterface, ChatButton } from '@/components/chat/ChatInterface'
 
 interface DashboardTopbarProps {
   onMenuClick: () => void
@@ -74,6 +75,7 @@ interface DashboardLayoutProps {
 
 export function DashboardLayoutClient({ children, pageTitle }: DashboardLayoutProps) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
 
   return (
     <div className="flex h-screen overflow-hidden bg-neutral-950">
@@ -117,6 +119,10 @@ export function DashboardLayoutClient({ children, pageTitle }: DashboardLayoutPr
           </div>
         </main>
       </div>
+
+      {/* AI Chat Interface */}
+      <ChatButton onClick={() => setChatOpen(true)} />
+      <ChatInterface isOpen={chatOpen} onClose={() => setChatOpen(false)} />
     </div>
   )
 }
