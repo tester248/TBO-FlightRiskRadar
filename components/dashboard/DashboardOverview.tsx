@@ -39,7 +39,7 @@ interface Flight {
   currency: string | null
   liveStatus: string | null
   depDelay: number | null
-  source: 'analysis' | 'aviationstack'
+  source: 'analysis'
 }
 
 // ─── Quick actions ────────────────────────────────────────────────────────────
@@ -126,7 +126,6 @@ function StatCard({ label, value, sub, accent }: {
 export function DashboardOverview() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [flights, setFlights] = useState<Flight[]>([])
-  const [flightSource, setFlightSource] = useState<'analyses' | 'aviationstack_live' | null>(null)
   const [flightNotice, setFlightNotice] = useState<string | null>(null)
   const [hasData, setHasData] = useState(true)
   const [loading, setLoading] = useState(true)
@@ -146,7 +145,6 @@ export function DashboardOverview() {
         }
         if (flightsJson.success) {
           setFlights(flightsJson.data.flights ?? [])
-          setFlightSource(flightsJson.data.source ?? null)
           setFlightNotice(flightsJson.data.notice ?? null)
         }
       } catch {
@@ -228,7 +226,7 @@ export function DashboardOverview() {
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-widest text-neutral-500">
-            {flightSource === 'aviationstack_live' ? 'Live Global Flights' : 'Recent Analysed Flights'}
+            Recent Analysed Flights
           </h2>
           <Link
             href="/saved-trips"

@@ -1,19 +1,13 @@
 /**
- * Recent Flights API — real data from analysisStore + AviationStack live enrichment.
+ * Recent Flights API — data from analysisStore (in-memory + Supabase).
  *
  * GET /api/user/recent-flights
- *   - Returns flights the user has actually analysed (from analysisStore / Supabase)
- *   - Enriches each with live AviationStack status if available
- *   - When no analyses exist yet, falls back to AviationStack live global flights
- *     on popular routes so the dashboard is never blank
- *
- * POST /api/user/recent-flights  (internal — called by flight-analysis route)
- *   - Saves a completed analysis to the store
+ *   - Returns flights the user has actually analysed
+ *   - When no analyses exist yet, returns empty with a prompt to analyse a flight
  */
 
 import { type NextRequest, NextResponse } from 'next/server'
 import { getRecentAnalyses } from '@/lib/analysisStore'
-import { getDashboardFlights, getLiveFlightStatus, statusToVariant, type AVSFlight } from '@/lib/aviationstack'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +28,7 @@ interface DashboardFlight {
   currency: string | null
   liveStatus: string | null
   depDelay: number | null
-  source: 'analysis' | 'aviationstack'
+  source: 'analysis'
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -51,50 +45,26 @@ function riskLabel(score: number): string {
   return 'High'
 }
 
-/** Build a DashboardFlight from a stored analysis (+ optional live enrichment) */
+/** Build a DashboardFlight from a stored analysis */
 function fromAnalysis(
   analysis: Awaited<ReturnType<typeof getRecentAnalyses>>[number],
-  live: AVSFlight | null,
 ): DashboardFlight {
   return {
     id: analysis.id,
-    airline: analysis.airline ?? live?.airline ?? 'Unknown Airline',
+    airline: analysis.airline ?? 'Unknown Airline',
     code: analysis.flightNumber ?? `${analysis.origin}→${analysis.destination}`,
     origin: analysis.origin,
     destination: analysis.destination,
-    date: analysis.flightDate ?? live?.flightDate ?? analysis.analyzedAt.slice(0, 10),
-    time: analysis.depTime ?? (live?.scheduledDep ? live.scheduledDep.slice(11, 16) : '—'),
+    date: analysis.flightDate ?? analysis.analyzedAt.slice(0, 10),
+    time: analysis.depTime ?? '—',
     risk: analysis.riskScore,
     riskLabel: riskLabel(analysis.riskScore),
     riskVariant: riskVariant(analysis.riskScore),
     price: analysis.price,
     currency: analysis.currency,
-    liveStatus: live?.status ?? null,
-    depDelay: live?.depDelayMinutes ?? null,
+    liveStatus: null,
+    depDelay: null,
     source: 'analysis',
-  }
-}
-
-/** Build a DashboardFlight from an AviationStack live feed entry (no stored risk) */
-function fromAVS(avs: AVSFlight): DashboardFlight {
-  // Use a neutral risk score (50) for live feed flights not yet analysed
-  const dummyRisk = 50
-  return {
-    id: `avs-${avs.flightNumber}-${avs.flightDate}`,
-    airline: avs.airline,
-    code: avs.flightNumber,
-    origin: avs.origin,
-    destination: avs.destination,
-    date: avs.flightDate,
-    time: avs.scheduledDep ? avs.scheduledDep.slice(11, 16) : '—',
-    risk: dummyRisk,
-    riskLabel: 'Not analysed',
-    riskVariant: statusToVariant(avs.status),
-    price: null,
-    currency: null,
-    liveStatus: avs.status,
-    depDelay: avs.depDelayMinutes,
-    source: 'aviationstack',
   }
 }
 
@@ -105,20 +75,7 @@ export async function GET(_req: NextRequest) {
     const analyses = await getRecentAnalyses(10)
 
     if (analyses.length > 0) {
-      // Enrich stored analyses with live status from AviationStack
-      const enriched = await Promise.allSettled(
-        analyses.map(async (a) => {
-          let live: AVSFlight | null = null
-          if (a.flightNumber) {
-            live = await getLiveFlightStatus(a.flightNumber).catch(() => null)
-          }
-          return fromAnalysis(a, live)
-        }),
-      )
-
-      const flights: DashboardFlight[] = enriched
-        .filter((r): r is PromiseFulfilledResult<DashboardFlight> => r.status === 'fulfilled')
-        .map(r => r.value)
+      const flights: DashboardFlight[] = analyses.map(fromAnalysis)
 
       return NextResponse.json({
         success: true,
@@ -127,32 +84,14 @@ export async function GET(_req: NextRequest) {
       })
     }
 
-    // No analyses yet — show real live flights from AviationStack as a seed view
-    const liveFlights = await getDashboardFlights(8)
-
-    if (liveFlights.length === 0) {
-      // AviationStack unavailable (quota / network) — return empty with a notice
-      return NextResponse.json({
-        success: true,
-        data: {
-          flights: [],
-          count: 0,
-          source: 'empty',
-          notice: 'Analyse a flight to build your personal history. Live feed temporarily unavailable.',
-        },
-        timestamp: new Date().toISOString(),
-      })
-    }
-
-    const flights = liveFlights.map(fromAVS)
-
+    // No analyses yet — prompt user to run their first analysis
     return NextResponse.json({
       success: true,
       data: {
-        flights,
-        count: flights.length,
-        source: 'aviationstack_live',
-        notice: 'Analyse a flight to see your personal history here.',
+        flights: [],
+        count: 0,
+        source: 'empty',
+        notice: 'Analyse a flight to build your personal history.',
       },
       timestamp: new Date().toISOString(),
     })
