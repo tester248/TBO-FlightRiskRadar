@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Sidebar } from './Sidebar'
 import { cn } from '@/lib/utils'
+import { VoiceCompanion } from '@/components/voice/VoiceCompanion'
 
 interface DashboardTopbarProps {
   onMenuClick: () => void
@@ -120,6 +121,9 @@ export function DashboardLayoutClient({ children, pageTitle }: DashboardLayoutPr
       </div>
 
       {/* AI Chat Interface Removed from here, moved to main dashboard */}
+
+      {/* Voice Companion — global floating widget */}
+      <VoiceCompanion />
     </div>
   )
 }

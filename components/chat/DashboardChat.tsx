@@ -1,9 +1,52 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, Fragment } from 'react'
 import { useChat, type ChatMessage } from '@/hooks/useChat'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
+
+// ── Markdown renderer ─────────────────────────────────────────────────────────
+
+function renderMarkdown(text: string): React.ReactNode {
+  const lines = text.split('\n')
+  const nodes: React.ReactNode[] = []
+  let i = 0
+
+  const inline = (line: string, key: string | number): React.ReactNode => {
+    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+    return (
+      <Fragment key={key}>
+        {parts.map((p, pi) => {
+          if (p.startsWith('**') && p.endsWith('**'))
+            return <strong key={pi} className="text-white font-semibold">{p.slice(2, -2)}</strong>
+          if (p.startsWith('*') && p.endsWith('*') && p.length > 2)
+            return <em key={pi} className="italic text-neutral-300">{p.slice(1, -1)}</em>
+          return <Fragment key={pi}>{p}</Fragment>
+        })}
+      </Fragment>
+    )
+  }
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (/^\d+\.\s/.test(line)) {
+      const items: string[] = []
+      while (i < lines.length && /^\d+\.\s/.test(lines[i])) { items.push(lines[i].replace(/^\d+\.\s/, '')); i++ }
+      nodes.push(<ol key={`ol${i}`} className="list-decimal list-inside space-y-1 my-2 text-neutral-200">{items.map((it, ii) => <li key={ii}>{inline(it, ii)}</li>)}</ol>)
+      continue
+    }
+    if (/^[-•]\s/.test(line)) {
+      const items: string[] = []
+      while (i < lines.length && /^[-•]\s/.test(lines[i])) { items.push(lines[i].replace(/^[-•]\s/, '')); i++ }
+      nodes.push(<ul key={`ul${i}`} className="list-disc list-inside space-y-1 my-2 text-neutral-200">{items.map((it, ii) => <li key={ii}>{inline(it, ii)}</li>)}</ul>)
+      continue
+    }
+    if (line.trim() === '') { nodes.push(<div key={`sp${i}`} className="h-2" />); i++; continue }
+    nodes.push(<span key={`ln${i}`} className="block">{inline(line, i)}</span>)
+    i++
+  }
+  return <>{nodes}</>
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -183,7 +226,7 @@ function ChatMessageComponent({ message }: { message: ChatMessage }) {
             ? 'bg-indigo-600 text-white'
             : 'bg-neutral-800/50 text-neutral-100'
         } rounded-2xl px-5 py-4 shadow-sm border ${isUser ? 'border-indigo-500' : 'border-neutral-700/50'}`}>
-          <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{message.content}</p>
+          <div className="text-[15px] leading-relaxed">{renderMarkdown(message.content)}</div>
           
           {message.tool_calls && message.tool_calls.length > 0 && (
             <div className="mt-4 space-y-3">
@@ -198,11 +241,106 @@ function ChatMessageComponent({ message }: { message: ChatMessage }) {
   )
 }
 
-function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>[number] }) {
-  const result = tool.result as any
+// ── Risk breakdown dialog ─────────────────────────────────────────────────────
+
+interface RiskFlight {
+  airline: string; flightNumber: string; origin: string; destination: string
+  riskScore: number; riskLevel: string; riskSummary?: string
+  insuranceRecommended?: boolean
+  riskFactors?: Record<string, { score: number; label: string }>
+}
+
+const FACTOR_MAX: Record<string, number> = { historical: 40, weather: 30, route: 20, airline: 10 }
+
+function RiskDialog({ flight, onClose }: { flight: RiskFlight; onClose: () => void }) {
+  const lv = (flight.riskLevel ?? '').toLowerCase()
+  const barColor = lv === 'low' ? 'bg-green-500' : lv === 'high' ? 'bg-red-500' : 'bg-yellow-500'
+  const textColor = lv === 'low' ? 'text-green-400' : lv === 'high' ? 'text-red-400' : 'text-yellow-400'
+  const bv = lv === 'low' ? 'success' : lv === 'high' ? 'danger' : 'warning'
 
   return (
-    <Card className="!bg-neutral-900/80 !border-neutral-700 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="w-full max-w-md bg-neutral-900 border border-neutral-700 rounded-2xl shadow-2xl p-6 space-y-5" onClick={e => e.stopPropagation()}>
+        {/* Header */}
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-[11px] text-neutral-500 uppercase tracking-wider mb-0.5">Risk Breakdown</div>
+            <div className="font-bold text-white text-lg">{flight.airline} <span className="text-neutral-400 font-normal text-base">({flight.flightNumber})</span></div>
+            <div className="text-xs text-neutral-500 mt-0.5">{flight.origin} → {flight.destination}</div>
+          </div>
+          <button onClick={onClose} className="text-neutral-500 hover:text-white transition-colors mt-1">
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        {/* Score */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-neutral-400">Overall Risk Score</span>
+            <span className={`font-bold text-2xl tabular-nums ${textColor}`}>{flight.riskScore}<span className="text-sm text-neutral-500 font-normal">/100</span></span>
+          </div>
+          <div className="h-3 w-full bg-neutral-800 rounded-full overflow-hidden">
+            <div className={`h-full rounded-full transition-all duration-500 ${barColor}`} style={{ width: `${flight.riskScore}%` }} />
+          </div>
+          <Badge variant={bv as 'success' | 'warning' | 'danger'} className="text-xs uppercase">{flight.riskLevel} Risk</Badge>
+        </div>
+
+        {/* Factor bars */}
+        {flight.riskFactors && (
+          <div className="space-y-3">
+            <div className="text-[11px] text-neutral-500 uppercase tracking-wider">Contributing Factors</div>
+            {Object.entries(flight.riskFactors).map(([key, f]) => {
+              const max = FACTOR_MAX[key] ?? 25
+              const pct = Math.round((f.score / max) * 100)
+              const fc = pct > 70 ? 'bg-red-500' : pct > 40 ? 'bg-yellow-500' : 'bg-green-500'
+              return (
+                <div key={key} className="space-y-1">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-neutral-300">{f.label}</span>
+                    <span className="text-neutral-400 font-mono tabular-nums text-xs">{f.score}<span className="text-neutral-600">/{max}</span></span>
+                  </div>
+                  <div className="h-1.5 w-full bg-neutral-800 rounded-full overflow-hidden">
+                    <div className={`h-full rounded-full ${fc}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Summary */}
+        {flight.riskSummary && (
+          <div className="bg-neutral-800/60 border border-neutral-700 rounded-xl p-3 text-sm text-neutral-300 leading-relaxed">
+            {flight.riskSummary}
+          </div>
+        )}
+
+        {/* Insurance */}
+        {flight.insuranceRecommended !== undefined && (
+          <div className={`flex items-center gap-3 rounded-xl p-3 border text-sm ${
+            flight.insuranceRecommended
+              ? 'bg-amber-950/40 border-amber-700/40 text-amber-300'
+              : 'bg-green-950/40 border-green-700/40 text-green-300'
+          }`}>
+            <span className="text-base">{flight.insuranceRecommended ? '🛡️' : '✅'}</span>
+            <span>{flight.insuranceRecommended ? 'Travel insurance recommended for this flight.' : 'Travel insurance not critical for this route.'}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>[number] }) {
+  const result = tool.result as any
+  const [riskFlight, setRiskFlight] = useState<RiskFlight | null>(null)
+
+  return (
+    <>
+      {riskFlight && <RiskDialog flight={riskFlight} onClose={() => setRiskFlight(null)} />}
+      <Card className="!bg-neutral-900/80 !border-neutral-700 overflow-hidden">
       <div className="bg-neutral-800 px-4 py-2 flex items-center gap-2 border-b border-neutral-700">
         <Badge variant="default" className="text-[10px] uppercase font-bold tracking-wider">
           {tool.name}
@@ -221,12 +359,18 @@ function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>
                     </svg>
                     {flight.airline} <span className="text-neutral-500 font-medium">({flight.flightNumber})</span>
                   </span>
-                  <Badge variant={
-                    flight.riskLevel === 'low' ? 'success' :
-                    flight.riskLevel === 'moderate' ? 'warning' : 'danger'
-                  } className="text-xs uppercase scale-90 origin-right">
-                    Risk: {flight.riskScore || 'N/A'}
-                  </Badge>
+                  <button
+                    onClick={() => setRiskFlight(flight as RiskFlight)}
+                    title="Click to see risk breakdown"
+                    className="focus:outline-none"
+                  >
+                    <Badge variant={
+                      (flight.riskLevel ?? '').toLowerCase() === 'low' ? 'success' :
+                      (flight.riskLevel ?? '').toLowerCase() === 'high' ? 'danger' : 'warning'
+                    } className="text-xs uppercase scale-90 origin-right cursor-pointer hover:opacity-80 active:scale-95 transition-all">
+                      Risk: {flight.riskScore ?? 'N/A'} ↗
+                    </Badge>
+                  </button>
                 </div>
                 {(() => {
                   const dep = parseFlightTime(flight.departureTime)
@@ -328,5 +472,6 @@ function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>
         )}
       </div>
     </Card>
+    </>
   )
 }

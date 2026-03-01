@@ -3,47 +3,61 @@
  *
  * POST /api/flight-analysis
  *
- * Server-side API route that orchestrates:
- *   1. Validate incoming payload (including enhanced fields)
- *   2. Fetch live congestion data from OpenSky (graceful fallback)
- *   3. Run the enhanced risk engine with all signals
- *   4. Return the complete enhanced risk assessment
+ * When origin + destination are provided, fetches REAL data from:
+ *   - AeroDataBox: live airport delay index → historicalDelayRate, routeFrequencyScore
+ *   - AeroDataBox: per-flight delay stats → airlinePerformanceScore
+ *   - OpenWeather: live weather at origin → weatherScore, weatherDetails
+ *
+ * Falls back to caller-supplied values if APIs are unavailable.
  */
 
-import { NextRequest, NextResponse } from "next/server";
-// OpenSky removed
+import { NextRequest, NextResponse } from 'next/server'
 import {
   calculateEnhancedRisk,
   type EnhancedRiskInput,
   type EnhancedRiskAssessment,
   type RefundabilityLevel,
-} from "@/lib/riskEngine";
+} from '@/lib/riskEngine'
+import { getAirportDelays, getFlightDelayStats, getAirportRouteStats } from '@/lib/aerodatabox'
+import { getAirportWeather, calculateWeatherRisk } from '@/lib/openweather'
 
 // ─────────────────────────────────────────────────────────
 // Request / Response types
 // ─────────────────────────────────────────────────────────
 
 interface FlightAnalysisRequest {
-  historicalDelayRate: number;
-  weatherScore: number;
-  routeFrequencyScore?: number;
-  airlinePerformanceScore?: number;
-  weatherDetails?: string;
-  boundingBox?: any;
+  /** When origin + destination are provided, real data is fetched automatically */
+  origin?: string
+  destination?: string
+  flightNumber?: string
+  /** Fallback values used when APIs are unavailable */
+  historicalDelayRate?: number
+  weatherScore?: number
+  routeFrequencyScore?: number
+  airlinePerformanceScore?: number
+  weatherDetails?: string
+  boundingBox?: unknown
   /** Enhanced fields */
-  refundability?: RefundabilityLevel;
-  durationMinutes?: number;
-  layoverMinutes?: number;
-  isRedEye?: boolean;
+  refundability?: RefundabilityLevel
+  durationMinutes?: number
+  layoverMinutes?: number
+  isRedEye?: boolean
 }
 
 interface FlightAnalysisResponse {
   success: true;
   data: {
-    riskAssessment: EnhancedRiskAssessment;
-    openSkyAvailable: boolean;
-  };
-  timestamp: string;
+    riskAssessment: EnhancedRiskAssessment
+    openSkyAvailable: boolean
+    resolvedInputs?: {
+      historicalDelayRate: number
+      weatherScore: number
+      routeFrequencyScore: number
+      airlinePerformanceScore: number
+      weatherDetails?: string
+    }
+  }
+  timestamp: string
 }
 
 interface FlightAnalysisErrorResponse {
@@ -59,51 +73,49 @@ interface FlightAnalysisErrorResponse {
 function validateRequest(
   body: unknown,
 ): { valid: true; data: FlightAnalysisRequest } | { valid: false; error: string } {
-  if (typeof body !== "object" || body === null) {
-    return { valid: false, error: "Request body must be a JSON object." };
+  if (typeof body !== 'object' || body === null) {
+    return { valid: false, error: 'Request body must be a JSON object.' }
   }
 
-  const obj = body as Record<string, unknown>;
+  const obj = body as Record<string, unknown>
 
-  if (typeof obj.historicalDelayRate !== "number" || obj.historicalDelayRate < 0 || obj.historicalDelayRate > 1) {
-    return { valid: false, error: "historicalDelayRate is required and must be a number between 0 and 1." };
-  }
+  // Accept either real-data mode (origin + destination) or legacy mode (historicalDelayRate + weatherScore)
+  const hasRoute = typeof obj.origin === 'string' && typeof obj.destination === 'string'
+  const hasLegacy =
+    typeof obj.historicalDelayRate === 'number' &&
+    obj.historicalDelayRate >= 0 &&
+    obj.historicalDelayRate <= 1 &&
+    typeof obj.weatherScore === 'number' &&
+    obj.weatherScore >= 0 &&
+    obj.weatherScore <= 100
 
-  if (typeof obj.weatherScore !== "number" || obj.weatherScore < 0 || obj.weatherScore > 100) {
-    return { valid: false, error: "weatherScore is required and must be a number between 0 and 100." };
-  }
-
-  if (obj.routeFrequencyScore !== undefined) {
-    if (typeof obj.routeFrequencyScore !== "number" || obj.routeFrequencyScore < 0 || obj.routeFrequencyScore > 1) {
-      return { valid: false, error: "routeFrequencyScore must be a number between 0 and 1." };
-    }
-  }
-
-  if (obj.airlinePerformanceScore !== undefined) {
-    if (typeof obj.airlinePerformanceScore !== "number" || obj.airlinePerformanceScore < 0 || obj.airlinePerformanceScore > 1) {
-      return { valid: false, error: "airlinePerformanceScore must be a number between 0 and 1." };
+  if (!hasRoute && !hasLegacy) {
+    return {
+      valid: false,
+      error:
+        'Provide either { origin, destination } for live data, or { historicalDelayRate, weatherScore } for manual entry.',
     }
   }
 
   if (obj.refundability !== undefined) {
-    if (!["full", "partial", "none"].includes(obj.refundability as string)) {
-      return { valid: false, error: "refundability must be 'full', 'partial', or 'none'." };
+    if (!['full', 'partial', 'none'].includes(obj.refundability as string)) {
+      return { valid: false, error: "refundability must be 'full', 'partial', or 'none'." }
     }
   }
 
   if (obj.durationMinutes !== undefined) {
-    if (typeof obj.durationMinutes !== "number" || obj.durationMinutes < 0) {
-      return { valid: false, error: "durationMinutes must be a non-negative number." };
+    if (typeof obj.durationMinutes !== 'number' || obj.durationMinutes < 0) {
+      return { valid: false, error: 'durationMinutes must be a non-negative number.' }
     }
   }
 
   if (obj.layoverMinutes !== undefined) {
-    if (typeof obj.layoverMinutes !== "number" || obj.layoverMinutes < 0) {
-      return { valid: false, error: "layoverMinutes must be a non-negative number." };
+    if (typeof obj.layoverMinutes !== 'number' || obj.layoverMinutes < 0) {
+      return { valid: false, error: 'layoverMinutes must be a non-negative number.' }
     }
   }
 
-  return { valid: true, data: obj as unknown as FlightAnalysisRequest };
+  return { valid: true, data: obj as unknown as FlightAnalysisRequest }
 }
 
 // ─────────────────────────────────────────────────────────
@@ -114,65 +126,126 @@ export async function POST(
   request: NextRequest,
 ): Promise<NextResponse<FlightAnalysisResponse | FlightAnalysisErrorResponse>> {
   try {
-    const body: unknown = await request.json();
-    const validation = validateRequest(body);
+    const body: unknown = await request.json()
+    const validation = validateRequest(body)
 
     if (!validation.valid) {
       return NextResponse.json(
         { success: false, error: validation.error, timestamp: new Date().toISOString() },
         { status: 400 },
-      );
+      )
     }
 
     const {
-      historicalDelayRate,
-      weatherScore,
-      routeFrequencyScore = 0.5,
-      airlinePerformanceScore = 0.7,
-      weatherDetails,
-      boundingBox,
+      origin,
+      destination,
+      flightNumber,
       refundability,
       durationMinutes,
       layoverMinutes,
       isRedEye,
-    } = validation.data;
+    } = validation.data
 
-    // Fetch OpenSky congestion (graceful fallback)
-    const congestion = null; // OpenSky removed
-    const openSkyAvailable = congestion !== null;
+    // ── Defaults (used as fallback if APIs fail) ──────────────────────────────
+    let resolvedDelayRate: number = (validation.data.historicalDelayRate as number | undefined) ?? 0.3
+    let resolvedWeatherScore: number = (validation.data.weatherScore as number | undefined) ?? 50
+    let resolvedRouteFreq: number = (validation.data.routeFrequencyScore as number | undefined) ?? 0.5
+    let resolvedAirlinePerf: number = (validation.data.airlinePerformanceScore as number | undefined) ?? 0.7
+    let resolvedWeatherDetails: string | undefined = validation.data.weatherDetails
 
-    if (!openSkyAvailable) {
-      console.warn("[flight-analysis] OpenSky congestion data unavailable. Proceeding with base risk score only.");
+    // ── Real-data mode: origin + destination provided ─────────────────────────
+    if (origin && destination) {
+      console.log(`[flight-analysis] Fetching live data for ${origin}→${destination} (${flightNumber ?? 'no flight#'})`)
+
+      const [delayResults, weatherResult, routeResult, flightDelayResult] = await Promise.allSettled([
+        getAirportDelays([origin, destination]),
+        getAirportWeather(origin),
+        getAirportRouteStats(origin),
+        flightNumber ? getFlightDelayStats(flightNumber) : Promise.resolve(null),
+      ])
+
+      // Airport delays → historicalDelayRate
+      if (delayResults.status === 'fulfilled' && delayResults.value.delays.length > 0) {
+        const originDelay = delayResults.value.delays.find(d => d.iata === origin)
+        const destDelay = delayResults.value.delays.find(d => d.iata === destination)
+        const avgDelayMins =
+          ((originDelay?.departures.averageDelayMinutes ?? 0) + (destDelay?.arrivals.averageDelayMinutes ?? 0)) / 2
+        // Convert average delay minutes → delay rate (cap at 120 min = 1.0)
+        resolvedDelayRate = Math.min(avgDelayMins / 120, 1)
+        console.log(`[flight-analysis] Airport delay rate: ${resolvedDelayRate.toFixed(3)} (avg ${avgDelayMins.toFixed(0)} min)`)
+      } else {
+        console.warn('[flight-analysis] Airport delays unavailable, using fallback')
+      }
+
+      // Weather → weatherScore + weatherDetails
+      if (weatherResult.status === 'fulfilled' && weatherResult.value) {
+        const wx = weatherResult.value
+        resolvedWeatherScore = calculateWeatherRisk(wx)
+        resolvedWeatherDetails = `${wx.condition} at ${wx.temperature.toFixed(0)}°C, wind ${(wx.windSpeed * 3.6).toFixed(0)} km/h, visibility ${(wx.visibility / 1000).toFixed(1)} km`
+        console.log(`[flight-analysis] Weather score: ${resolvedWeatherScore} — ${resolvedWeatherDetails}`)
+      } else {
+        console.warn('[flight-analysis] Weather data unavailable, using fallback')
+      }
+
+      // Route stats → routeFrequencyScore (higher daily flights = better score)
+      if (routeResult.status === 'fulfilled' && routeResult.value && routeResult.value.routes.length > 0) {
+        // Average daily flights across all routes from origin
+        const totalDaily = routeResult.value.routes.reduce((sum, r) => sum + r.averageDailyFlights, 0)
+        const avgDailyFlights = totalDaily / routeResult.value.routes.length
+        // ≥ 10 avg daily flights per route = score 1.0; 0 = 0.1
+        resolvedRouteFreq = Math.min(0.1 + (avgDailyFlights / 10) * 0.9, 1.0)
+        console.log(`[flight-analysis] Route freq score: ${resolvedRouteFreq.toFixed(3)} (${avgDailyFlights.toFixed(1)} avg daily flights)`)
+      } else {
+        console.warn('[flight-analysis] Route stats unavailable, using fallback')
+      }
+
+      // Flight delay stats → airlinePerformanceScore
+      if (flightDelayResult.status === 'fulfilled' && flightDelayResult.value) {
+        const fd = flightDelayResult.value
+        resolvedAirlinePerf = fd.overallOnTimeRate ?? resolvedAirlinePerf
+        console.log(`[flight-analysis] Airline perf score: ${resolvedAirlinePerf.toFixed(3)}`)
+      } else {
+        console.warn('[flight-analysis] Flight delay stats unavailable, using fallback')
+      }
     }
 
-    // Assemble enhanced risk input
+    // ── Assemble enhanced risk input ──────────────────────────────────────────
     const riskInput: EnhancedRiskInput = {
-      historicalDelayRate,
-      weatherScore,
-      routeFrequencyScore,
-      airlinePerformanceScore,
-      weatherDetails,
+      historicalDelayRate: resolvedDelayRate,
+      weatherScore: resolvedWeatherScore,
+      routeFrequencyScore: resolvedRouteFreq,
+      airlinePerformanceScore: resolvedAirlinePerf,
+      weatherDetails: resolvedWeatherDetails,
       refundability,
       durationMinutes,
       layoverMinutes,
       isRedEye,
-    };
+    }
 
-    // Calculate enhanced risk
-    const riskAssessment = calculateEnhancedRisk(riskInput);
+    const riskAssessment = calculateEnhancedRisk(riskInput)
 
     return NextResponse.json({
       success: true,
-      data: { riskAssessment, openSkyAvailable },
+      data: {
+        riskAssessment,
+        openSkyAvailable: false,
+        resolvedInputs: {
+          historicalDelayRate: resolvedDelayRate,
+          weatherScore: resolvedWeatherScore,
+          routeFrequencyScore: resolvedRouteFreq,
+          airlinePerformanceScore: resolvedAirlinePerf,
+          weatherDetails: resolvedWeatherDetails,
+        },
+      },
       timestamp: new Date().toISOString(),
-    });
+    })
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Internal server error";
-    console.error(`[flight-analysis] Unhandled error: ${message}`);
+    const message = error instanceof Error ? error.message : 'Internal server error'
+    console.error(`[flight-analysis] Unhandled error: ${message}`)
 
     return NextResponse.json(
-      { success: false, error: "An unexpected error occurred.", timestamp: new Date().toISOString() },
+      { success: false, error: 'An unexpected error occurred.', timestamp: new Date().toISOString() },
       { status: 500 },
-    );
+    )
   }
 }

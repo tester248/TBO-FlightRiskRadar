@@ -143,6 +143,36 @@ export default function FlightIntelligencePage() {
   } | null>(null)
   const [prevScore, setPrevScore] = useState<number>(0)
 
+  // Auto-fill state from flight number lookup
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [flightInfo, setFlightInfo] = useState<{
+    airline: string
+    status: string
+    aircraft: string
+  } | null>(null)
+
+  async function lookupFlight(num: string) {
+    if (!num.trim()) return
+    setLookupLoading(true)
+    setFlightInfo(null)
+    try {
+      const res = await fetch(`/api/lookup-flight?number=${encodeURIComponent(num.trim())}`)
+      if (!res.ok) return
+      const data = await res.json()
+      if (data.origin?.iata) setOrigin(data.origin.iata)
+      if (data.destination?.iata) setDestination(data.destination.iata)
+      setFlightInfo({
+        airline: data.airline ?? '',
+        status: data.status ?? '',
+        aircraft: data.aircraft ?? '',
+      })
+    } catch {
+      // Ignore lookup failures — user can enter origin/dest manually
+    } finally {
+      setLookupLoading(false)
+    }
+  }
+
   async function handleAnalyze() {
     setLoading(true)
     setError(null)
@@ -156,11 +186,9 @@ export default function FlightIntelligencePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          historicalDelayRate: 0.38,
-          weatherScore: 22,
-          routeFrequencyScore: 0.65,
-          airlinePerformanceScore: 0.94,
-          weatherDetails: 'Mild turbulence expected at cruise altitude.',
+          origin,
+          destination,
+          flightNumber,
           refundability,
           durationMinutes,
           layoverMinutes,
@@ -276,8 +304,18 @@ export default function FlightIntelligencePage() {
         <CardContent>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
-              <label htmlFor="flight-number" className="block text-detail font-medium text-neutral-300">Flight number</label>
-              <input id="flight-number" className="input" value={flightNumber} onChange={e => setFlightNumber(e.target.value)} placeholder="e.g. EK203" />
+              <label htmlFor="flight-number" className="block text-detail font-medium text-neutral-300">
+                Flight number
+                {lookupLoading && <span className="ml-2 text-[10px] text-indigo-400 animate-pulse">Looking up…</span>}
+              </label>
+              <input
+                id="flight-number"
+                className="input"
+                value={flightNumber}
+                onChange={e => setFlightNumber(e.target.value)}
+                onBlur={e => lookupFlight(e.target.value)}
+                placeholder="e.g. EK203"
+              />
             </div>
             <div className="space-y-1.5">
               <label htmlFor="fi-origin" className="block text-detail font-medium text-neutral-300">Origin</label>
@@ -292,6 +330,37 @@ export default function FlightIntelligencePage() {
               <input id="fi-date" type="date" className="input" value={flightDate} onChange={e => setFlightDate(e.target.value)} />
             </div>
           </div>
+
+          {/* Auto-filled flight info chip */}
+          {flightInfo && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {flightInfo.airline && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-400">
+                  ✈️ {flightInfo.airline}
+                </span>
+              )}
+              {flightInfo.aircraft && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-400">
+                  {flightInfo.aircraft}
+                </span>
+              )}
+              {flightInfo.status && (
+                <span className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
+                  flightInfo.status.toLowerCase().includes('cancel')
+                    ? 'bg-red-500/15 text-red-400'
+                    : flightInfo.status.toLowerCase().includes('delay')
+                    ? 'bg-amber-500/15 text-amber-400'
+                    : 'bg-emerald-500/15 text-emerald-400',
+                )}>
+                  {flightInfo.status}
+                </span>
+              )}
+              <span className="inline-flex items-center text-[10px] text-neutral-600">
+                auto-filled from AeroDataBox
+              </span>
+            </div>
+          )}
 
           {/* Advanced options toggle */}
           <button

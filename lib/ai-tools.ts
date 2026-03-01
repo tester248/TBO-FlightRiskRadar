@@ -280,8 +280,16 @@ async function executeSearchFlights(args: Record<string, unknown>) {
 
       return {
         ...flight,
-        riskScore: riskAssessment.overallScore, // mapped to score
+        riskScore: riskAssessment.overallScore,
         riskLevel: riskAssessment.riskLevel,
+        riskSummary: riskAssessment.summary,
+        riskFactors: {
+          historical: { score: Math.round(riskAssessment.factors.historical.weightedScore), label: 'Historical delays' },
+          weather:    { score: Math.round(riskAssessment.factors.weather.weightedScore),    label: 'Weather conditions' },
+          route:      { score: Math.round(riskAssessment.factors.route.weightedScore),      label: 'Route reliability' },
+          airline:    { score: Math.round(riskAssessment.factors.airline.weightedScore),    label: 'Airline performance' },
+        },
+        insuranceRecommended: riskAssessment.insuranceRecommendation.recommended,
       }
     })
   )
