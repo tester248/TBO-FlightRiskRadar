@@ -58,7 +58,7 @@ export function PublicNavbar({ transparent = false }: PublicNavbarProps) {
           <Link href="/login">
             <Button variant="ghost" size="sm">Log in</Button>
           </Link>
-          <Link href="/signup">
+          <Link href="/dashboard">
             <Button variant="primary" size="sm">Get started free</Button>
           </Link>
         </div>
@@ -101,7 +101,7 @@ export function PublicNavbar({ transparent = false }: PublicNavbarProps) {
             <Link href="/login" onClick={() => setMobileOpen(false)}>
               <Button variant="secondary" size="md" className="w-full">Log in</Button>
             </Link>
-            <Link href="/signup" onClick={() => setMobileOpen(false)}>
+            <Link href="/dashboard" onClick={() => setMobileOpen(false)}>
               <Button variant="primary" size="md" className="w-full">Get started free</Button>
             </Link>
           </div>

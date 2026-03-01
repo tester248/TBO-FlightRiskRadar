@@ -2,7 +2,7 @@ import { PrismaClient } from '@/generated/prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
+  prisma: PrismaClient | null | undefined
 }
 
 /**
@@ -34,20 +34,32 @@ function resolveConnectionString(databaseUrl: string): string {
   }
 }
 
-function createPrismaClient(): PrismaClient {
+function createPrismaClient(): PrismaClient | null {
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl) {
-    throw new Error('DATABASE_URL is not defined in environment variables')
+    console.warn('⚠️  DATABASE_URL not configured - running without database (auth/saved trips disabled)')
+    return null
   }
 
-  const connectionString = resolveConnectionString(databaseUrl)
-  const adapter = new PrismaPg({ connectionString })
-
-  return new PrismaClient({ adapter })
+  try {
+    const connectionString = resolveConnectionString(databaseUrl)
+    const adapter = new PrismaPg({ connectionString })
+    return new PrismaClient({ adapter })
+  } catch (error) {
+    console.error('Failed to initialize Prisma:', error)
+    return null
+  }
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient()
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma
+}
+
+/**
+ * Check if database is available
+ */
+export function isDatabaseAvailable(): boolean {
+  return prisma !== null
 }

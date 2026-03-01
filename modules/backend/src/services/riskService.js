@@ -1,6 +1,7 @@
 const axios          = require('axios').default;
 const flightRepository = require('../repositories/flightRepository');
 const riskRepository   = require('../repositories/riskRepository');
+const groqService      = require('./groqService');
 const AppError         = require('../utils/AppError');
 const logger           = require('../utils/logger');
 const config           = require('../config');
@@ -69,6 +70,8 @@ class RiskService {
   async calculateFromPayload(payload) {
     const {
       origin,
+      originCode = 'Origin',
+      destinationCode = 'Destination',
       historicalDelayRate     = 0.5,
       routeFrequencyScore     = 0.5,
       airlinePerformanceScore = 0.7,
@@ -77,7 +80,9 @@ class RiskService {
     return this._computeScoreData(
       origin?.latitude,
       origin?.longitude,
-      { historicalDelayRate, routeFrequencyScore, airlinePerformanceScore }
+      { historicalDelayRate, routeFrequencyScore, airlinePerformanceScore },
+      originCode,
+      destinationCode
     );
   }
 
@@ -112,7 +117,7 @@ class RiskService {
    * Main computation that assembles all four factors into a score.
    * @private
    */
-  async _computeScoreData(lat, lon, { historicalDelayRate, routeFrequencyScore, airlinePerformanceScore }) {
+  async _computeScoreData(lat, lon, { historicalDelayRate, routeFrequencyScore, airlinePerformanceScore }, originCode = 'Origin', destinationCode = 'Destination') {
     const { riskWeights: W } = config;
 
     // Run weather fetch concurrently with synchronous calculations
@@ -154,11 +159,14 @@ class RiskService {
 
     const riskLevel = this._getRiskLevel(overallScore);
 
+    // Generate AI-powered summary using Groq (or fallback to template)
+    const summary = await this._buildAISummary(overallScore, riskLevel, factors, originCode, destinationCode);
+
     return {
       overallScore,
       riskLevel,
       factors,
-      summary:                 this._buildSummary(overallScore, riskLevel, factors),
+      summary,
       insuranceRecommendation: this._insuranceRecommendation(overallScore),
       calculatedAt:            new Date(),
     };
@@ -235,6 +243,33 @@ class RiskService {
     return 'High';
   }
 
+  /**
+   * Generate AI-powered summary using Groq
+   * Falls back to template if Groq is unavailable
+   * @private
+   */
+  async _buildAISummary(score, level, factors, origin = 'Origin', destination = 'Destination') {
+    try {
+      // Try to use Groq AI for natural language explanation
+      const aiSummary = await groqService.generateRiskExplanation({
+        origin,
+        destination,
+        riskScore: score,
+        riskLevel: level,
+        factors,
+      });
+
+      return aiSummary;
+    } catch (error) {
+      logger.warn(`[RiskService] Groq failed, using template: ${error.message}`);
+      return this._buildSummary(score, level, factors);
+    }
+  }
+
+  /**
+   * Template-based summary (fallback when AI is unavailable)
+   * @private
+   */
   _buildSummary(score, level, factors) {
     const [dominantName] = Object.entries(factors)
       .sort((a, b) => b[1].weightedScore - a[1].weightedScore)[0];

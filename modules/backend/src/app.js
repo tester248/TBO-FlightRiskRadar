@@ -50,6 +50,19 @@ app.use(mongoSanitize());
 app.use('/api', apiLimiter);
 
 // ── Routes ───────────────────────────────────────────────
+// Root route
+app.get('/', (req, res) => {
+  res.json({
+    status: 'success',
+    message: 'FlightRiskRadar API',
+    version: '1.0.0',
+    endpoints: {
+      health: '/api/health',
+      search: 'POST /api/search',
+    },
+  });
+});
+
 app.use('/api', routes);
 
 // ── 404 handler ──────────────────────────────────────────

@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 import { verifyToken, type JwtPayload } from '@/lib/jwt'
 import { prisma } from '@/lib/prisma'
+import { supabase, isSupabaseAvailable, type User as SupabaseUser } from '@/lib/supabase'
 
 // ─── Cookie config ──────────────────────────────────────────────────────────
 
@@ -37,24 +38,58 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     const cookieStore = await cookies()
     const token = cookieStore.get(AUTH_COOKIE)?.value
 
-    if (!token) return null
+    if (!token) {
+      // No token - check if we should return demo user
+      if (!isSupabaseAvailable() && !process.env.DATABASE_URL) {
+        console.log('[Auth] Demo mode active - returning mock user')
+        return {
+          id: 'demo-user',
+          email: 'demo@travelguardian.ai',
+          role: 'user',
+        }
+      }
+      return null
+    }
 
     const payload = verifyToken(token)
     if (!payload) return null
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: { id: true, email: true, role: true },
-    })
+    // Try Supabase first (works over HTTPS)
+    if (isSupabaseAvailable() && supabase) {
+      const { data, error } = await supabase
+        .from('users')
+        .select('id, email, role')
+        .eq('id', payload.userId)
+        .single()
 
-    if (!user) return null
-
-    return {
-      id: user.id,
-      email: user.email,
-      role: user.role,
+      if (!error && data) {
+        return {
+          id: data.id,
+          email: data.email,
+          role: data.role as 'user' | 'admin',
+        }
+      }
     }
-  } catch {
+
+    // Fallback to Prisma if available
+    if (prisma) {
+      const user = await prisma.user.findUnique({
+        where: { id: payload.userId },
+        select: { id: true, email: true, role: true },
+      })
+
+      if (user) {
+        return {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        }
+      }
+    }
+
+    return null
+  } catch (error) {
+    console.error('[Auth] Error fetching user:', error)
     return null
   }
 }

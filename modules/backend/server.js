@@ -20,7 +20,8 @@ const logger    = require('./src/utils/logger');
 const config = require('./src/config');
 
 // ── Guard: required env variables ────────────────────────
-const REQUIRED_ENV = ['MONGO_URI', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
+// MongoDB optional for demo mode
+const REQUIRED_ENV = ['JWT_SECRET', 'JWT_REFRESH_SECRET'];
 const missing = REQUIRED_ENV.filter((key) => !process.env[key]);
 if (missing.length > 0) {
   logger.error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -38,7 +39,12 @@ process.on('uncaughtException', (err) => {
 const PORT = config.port;
 
 const startServer = async () => {
-  await connectDB();
+  // MongoDB optional for demo - comment out if not available
+  if (process.env.MONGO_URI) {
+    await connectDB();
+  } else {
+    logger.warn('⚠️  Running without MongoDB (demo mode)');
+  }
 
   const server = app.listen(PORT, () => {
     logger.info(`FlightRiskRadar API running in ${config.nodeEnv} mode on port ${PORT}`);

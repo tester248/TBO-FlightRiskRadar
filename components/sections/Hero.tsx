@@ -41,7 +41,7 @@ export function Hero() {
           {/* CTA buttons */}
           <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row animate-slideUp [animation-delay:200ms]">
             <Link
-              href="/signup"
+              href="/dashboard"
               className="btn-primary-lg group w-full sm:w-auto"
             >
               Start for free

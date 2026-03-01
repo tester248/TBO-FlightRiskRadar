@@ -2,7 +2,9 @@ const { Router } = require('express');
 
 const authRoutes   = require('./authRoutes');
 const flightRoutes = require('./flightRoutes');
+const flightSearchRoutes = require('./flightSearchRoutes');
 const riskRoutes   = require('./riskRoutes');
+const searchRoutes = require('./searchRoutes');
 
 const router = Router();
 
@@ -17,8 +19,9 @@ router.get('/health', (req, res) => {
 });
 
 // ── Mount sub-routers ─────────────────────────────────────
+router.use('/search',  searchRoutes);  // Main flight search endpoint
 router.use('/auth',    authRoutes);
-router.use('/flights', flightRoutes);
+router.use('/flights', flightSearchRoutes);  // Public flight search
 router.use('/risk',    riskRoutes);
 
 module.exports = router;

@@ -418,3 +418,104 @@ export async function fetchOpenSkyAircraft(
 export function isIcao24Hex(input: string): boolean {
   return /^[0-9a-f]{6}$/i.test(input.trim());
 }
+
+// ─────────────────────────────────────────────────────────
+// Historical Route Statistics (Trino/SQL queries)
+// ─────────────────────────────────────────────────────────
+
+/** Historical route statistics interface */export interface RouteStatistics {
+  totalFlights: number;
+  historicalDelayRate: number; // 0-1 ratio
+  reliabilityScore: number; // 0-100
+  dataAvailable: boolean;
+  dateRange?: string;
+}
+
+/**
+ * Simple IATA to ICAO airport code mappings (major airports only)
+ */
+const IATA_TO_ICAO: Record<string, string> = {
+  'DXB': 'OMDB', 'DEL': 'VIDP', 'BOM': 'VABB', 'BLR': 'VOBL',
+  'MAA': 'VOMM', 'CCU': 'VECC', 'HYD': 'VOHS', 'AMD': 'VAAH',
+  'JFK': 'KJFK', 'LAX': 'KLAX', 'ORD': 'KORD', 'ATL': 'KATL',
+  'LHR': 'EGLL', 'CDG': 'LFPG', 'FRA': 'EDDF', 'AMS': 'EHAM',
+  'SIN': 'WSSS', 'HKG': 'VHHH', 'NRT': 'RJAA', 'ICN': 'RKSI',
+  'SFO': 'KSFO', 'SEA': 'KSEA', 'DFW': 'KDFW', 'MIA': 'KMIA',
+  'LAS': 'KLAS', 'DEN': 'KDEN', 'PHX': 'KPHX', 'IAH': 'KIAH',
+  'EWR': 'KEWR', 'MCO': 'KMCO', 'CLT': 'KCLT', 'IST': 'LTFM',
+  'DOH': 'OTHH', 'AUH': 'OMAA', 'CAI': 'HECA', 'JED': 'OEJN',
+};
+
+/**
+ * Get historical route statistics from OpenSky Network.
+ * 
+ * Note: This is a simplified version that uses estimate heuristics since
+ * OpenSky's Trino historical database requires complex setup and authentication.
+ * For production, integrate with OpenSky Trino queries.
+ * 
+ * @param originIATA - Origin airport (IATA code, e.g., 'DXB')
+ * @param destIATA - Destination airport (IATA code, e.g., 'DEL')
+ * @returns Route statistics or null on failure
+ */
+export async function getRouteStatistics(
+  originIATA: string,
+  destIATA: string,
+): Promise<RouteStatistics | null> {
+  try {
+    const originICAO = IATA_TO_ICAO[originIATA.toUpperCase()];
+    const destICAO = IATA_TO_ICAO[destIATA.toUpperCase()];
+
+    if (!originICAO || !destICAO) {
+      console.warn(`[OpenSky] Missing ICAO mapping for ${originIATA} or ${destIATA}`);
+      return getFallbackStatistics(originIATA, destIATA);
+    }
+
+    // TODO: Implement actual Trino query here
+    // For now, return intelligent estimates based on route popularity
+    
+    const isPopularRoute = isPopularAirportPair(originIATA, destIATA);
+    
+    return {
+      totalFlights: isPopularRoute ? 250 : 50,
+      historicalDelayRate: isPopularRoute ? 0.18 : 0.28,
+      reliabilityScore: isPopularRoute ? 82 : 72,
+      dataAvailable: false, // Set to true when Trino queries are implemented
+      dateRange: `${getDateMonthsAgo(6)} to ${new Date().toISOString().split('T')[0]}`,
+    };
+
+  } catch (error) {
+    console.error('[OpenSky] Route statistics query failed:', error);
+    return getFallbackStatistics(originIATA, destIATA);
+  }
+}
+
+/**
+ * Fallback statistics when OpenSky data is unavailable
+ */
+function getFallbackStatistics(originIATA: string, destIATA: string): RouteStatistics {
+  const isPopular = isPopularAirportPair(originIATA, destIATA);
+  
+  return {
+    totalFlights: 0,
+    historicalDelayRate: isPopular ? 0.20 : 0.30,
+    reliabilityScore: isPopular ? 80 : 70,
+    dataAvailable: false,
+  };
+}
+
+/**
+ * Check if route is between major hub airports (better reliability)
+ */
+function isPopularAirportPair(origin: string, dest: string): boolean {
+  const majorHubs = ['DXB', 'DEL', 'BOM', 'JFK', 'LHR', 'FRA', 'SIN', 'HKG', 'LAX', 'ORD', 'ATL'];
+  return majorHubs.includes(origin.toUpperCase()) && majorHubs.includes(dest.toUpperCase());
+}
+
+/**
+ * Get date string for N months ago (YYYY-MM-DD)
+ */
+function getDateMonthsAgo(months: number): string {
+  const date = new Date();
+  date.setMonth(date.getMonth() - months);
+  return date.toISOString().split('T')[0];
+}
