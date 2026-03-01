@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { DashboardChat } from '@/components/chat/DashboardChat'
 import { DashboardOverview } from '@/components/dashboard/DashboardOverview'
+import { ItineraryConnector } from '@/components/dashboard/ItineraryConnector'
 
 export const metadata: Metadata = { title: 'Dashboard — FlightRiskRadar' }
 
@@ -98,6 +99,22 @@ export default async function DashboardHome() {
         </div>
       </div>
 
+      {/* ── Itinerary connector ── */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">
+          Connect an itinerary
+        </h2>
+        <ItineraryConnector />
+      </section>
+
+      {/* ── AI Chat ── */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">
+          Ask the AI assistant
+        </h2>
+        <DashboardChat />
+      </section>
+
       {/* ── Stats + quick actions + recent flights ── */}
       <DashboardOverview />
 
@@ -126,14 +143,6 @@ export default async function DashboardHome() {
             </div>
           ))}
         </div>
-      </section>
-
-      {/* ── AI Chat ── */}
-      <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">
-          Ask the AI assistant
-        </h2>
-        <DashboardChat />
       </section>
 
     </div>

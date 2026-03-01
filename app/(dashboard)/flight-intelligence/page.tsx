@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -269,8 +270,13 @@ export default function FlightIntelligencePage() {
   // Tab state
   const [mode, setMode] = useState<'flight' | 'route'>('flight')
 
+  // Auto-fill from ?flight= query param (set by ItineraryConnector)
+  const searchParams = useSearchParams()
+
   // Flight number mode
-  const [flightInput, setFlightInput] = useState('')
+  const [flightInput, setFlightInput] = useState(
+    () => searchParams.get('flight')?.toUpperCase() ?? ''
+  )
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupData, setLookupData] = useState<FlightLookupData | null>(null)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -309,9 +315,19 @@ export default function FlightIntelligencePage() {
 
   // ── Flight number lookup ──────────────────────────────
 
-  const handleFlightLookup = useCallback(async () => {
-    if (!flightInput.trim()) return
-    const num = flightInput.trim().toUpperCase()
+  // Auto-run lookup when arriving from ItineraryConnector
+  useEffect(() => {
+    const preflight = searchParams.get('flight')
+    if (preflight) {
+      void handleFlightLookup(preflight.trim().toUpperCase())
+    }
+    // Run once on mount only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleFlightLookup = useCallback(async (override?: string) => {
+    const num = (override ?? flightInput).trim().toUpperCase()
+    if (!num) return
     setLookupLoading(true)
     setLookupError(null)
     setLookupData(null)
@@ -345,7 +361,7 @@ export default function FlightIntelligencePage() {
     } finally {
       setLookupLoading(false)
     }
-  }, [flightInput])
+  }, [flightInput]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Route search via TBO ──────────────────────────────
 
@@ -575,7 +591,7 @@ export default function FlightIntelligencePage() {
                     />
                   </div>
                   <Button
-                    onClick={handleFlightLookup}
+                    onClick={() => handleFlightLookup()}
                     loading={lookupLoading || analyzing}
                     size="md"
                     className="whitespace-nowrap"
