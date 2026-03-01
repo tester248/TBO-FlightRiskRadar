@@ -52,7 +52,11 @@ const badgeVariantMap: Record<string, 'success' | 'warning' | 'danger'> = {
   high: 'danger',
 }
 
-const defaultCodes = ['DXB', 'DEL', 'LHR', 'JFK', 'NRT', 'SIN', 'BKK', 'FRA']
+const defaultCodes = [
+  'DXB', 'DEL', 'LHR', 'JFK', 'NRT', 'SIN', 'BKK', 'FRA',
+  'CDG', 'AMS', 'BOM', 'SYD', 'HKG', 'ICN', 'LAX', 'AUH',
+  'IST', 'DOH', 'MAD', 'FCO', 'ATL', 'HND', 'KUL', 'MNL',
+]
 
 // ─── Safety score badge ──────────────────────────────────
 
@@ -108,9 +112,9 @@ export default function DestinationIntelligencePage() {
     loadDefaults()
   }, [])
 
-  // Search handler
+  // Search handler — merges new results into existing list (no replace)
   const handleSearch = useCallback(async (q: string) => {
-    if (q.trim().length === 0) return
+    if (q.trim().length < 2) return
     try {
       const res = await fetch('/api/destination-analysis', {
         method: 'POST',
@@ -119,7 +123,12 @@ export default function DestinationIntelligencePage() {
       })
       const json = await res.json()
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        setDestinations(json.data)
+        // Merge search results in; don't wipe the existing list
+        setDestinations(prev => {
+          const existing = new Set(prev.map((d: DestinationData) => d.iata))
+          const fresh = (json.data as DestinationData[]).filter(d => !existing.has(d.iata))
+          return [...prev, ...fresh]
+        })
         setSelected(json.data[0])
       }
     } catch {
@@ -130,7 +139,8 @@ export default function DestinationIntelligencePage() {
   const filtered = query.trim().length > 0
     ? destinations.filter(d =>
         d.city.toLowerCase().includes(query.toLowerCase()) ||
-        d.iata.toLowerCase().includes(query.toLowerCase())
+        d.iata.toLowerCase().includes(query.toLowerCase()) ||
+        d.country.toLowerCase().includes(query.toLowerCase())
       )
     : destinations
 

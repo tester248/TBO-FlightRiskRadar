@@ -82,6 +82,27 @@ interface TBOFlight {
   riskLevel?: string
 }
 
+interface CalendarFare {
+  date: string
+  price: number | null
+  available: boolean
+  currency: string
+}
+
+interface FareQuoteResult {
+  resultIndex: string
+  traceId: string
+  isPriceChanged: boolean
+  publishedFare: number
+  offeredFare: number
+  currency: string
+  baseFare: number
+  tax: number
+  isRefundable: boolean
+  lastTicketDate: string | null
+  miniFareRules: { RuleType: string; Rules: { FromRange: number; ToRange: number; Unit: string; Details: string }[] }[][]
+}
+
 // ─── Helpers ──────────────────────────────────────────────
 
 function formatTime(iso: string): string {
@@ -198,10 +219,12 @@ function TBOFlightCard({
   flight,
   onAnalyze,
   analyzing,
+  fareQuoteLoading,
 }: {
   flight: TBOFlight
   onAnalyze: (f: TBOFlight) => void
   analyzing: boolean
+  fareQuoteLoading?: boolean
 }) {
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-neutral-800 bg-neutral-800/50 p-4 transition-all hover:border-neutral-700 sm:flex-row sm:items-center sm:gap-6">
@@ -255,11 +278,89 @@ function TBOFlightCard({
       {/* Analyze button */}
       <button
         onClick={() => onAnalyze(flight)}
-        disabled={analyzing}
+        disabled={analyzing || fareQuoteLoading}
         className="whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
       >
-        {analyzing ? 'Analyzing…' : 'Deep Analysis'}
+        {fareQuoteLoading ? 'Confirming…' : analyzing ? 'Analyzing…' : 'Deep Analysis'}
       </button>
+    </div>
+  )
+}
+
+// ─── Price Calendar Grid ──────────────────────────────
+
+function PriceCalendarGrid({
+  fares,
+  cheapestDate,
+  currency,
+  onDateSelect,
+  selectedDate,
+}: {
+  fares: CalendarFare[]
+  cheapestDate: string | null
+  currency: string
+  onDateSelect: (date: string) => void
+  selectedDate: string
+}) {
+  if (fares.length === 0) return null
+
+  const currSign = currency === 'INR' ? '₹' : currency + ' '
+
+  // Find min/max prices for relative coloring
+  const available = fares.filter(f => f.available && f.price)
+  const prices = available.map(f => f.price as number)
+  const minPrice = prices.length ? Math.min(...prices) : 0
+  const maxPrice = prices.length ? Math.max(...prices) : 1
+
+  function cellColor(f: CalendarFare) {
+    if (!f.available || !f.price) return 'text-neutral-700 border-neutral-800 bg-transparent cursor-default'
+    if (f.date === cheapestDate) return 'border-emerald-500 bg-emerald-500/15 text-emerald-300 font-semibold cursor-pointer hover:bg-emerald-500/25'
+    const ratio = (f.price - minPrice) / (maxPrice - minPrice + 1)
+    if (ratio < 0.33) return 'border-emerald-800 bg-emerald-900/20 text-emerald-400 cursor-pointer hover:border-emerald-500'
+    if (ratio < 0.66) return 'border-amber-800 bg-amber-900/20 text-amber-400 cursor-pointer hover:border-amber-500'
+    return 'border-red-900 bg-red-900/10 text-red-400 cursor-pointer hover:border-red-600'
+  }
+
+  // Pad so grid starts on correct weekday
+  const firstDay = new Date(fares[0].date).getDay()
+  const padded: (CalendarFare | null)[] = Array(firstDay).fill(null).concat(fares)
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
+          <div key={d} className="text-[10px] font-semibold text-neutral-600 uppercase py-1">{d}</div>
+        ))}
+        {padded.map((f, i) => {
+          if (!f) return <div key={`pad-${i}`} />
+          const day = new Date(f.date).getDate()
+          const isSelected = f.date === selectedDate
+          return (
+            <button
+              key={f.date}
+              disabled={!f.available}
+              onClick={() => f.available && onDateSelect(f.date)}
+              className={cn(
+                'flex flex-col items-center rounded-lg border p-1.5 transition-all text-xs',
+                cellColor(f),
+                isSelected && 'ring-2 ring-indigo-500',
+              )}
+            >
+              <span className="text-[11px] font-medium">{day}</span>
+              {f.available && f.price
+                ? <span className="text-[9px] leading-tight mt-0.5">{currSign}{(f.price / 1000).toFixed(1)}k</span>
+                : <span className="text-[9px] text-neutral-700">-</span>
+              }
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex items-center gap-4 text-[10px] text-neutral-500">
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-emerald-500/40" />Lowest</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-amber-500/40" />Mid</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-red-500/30" />Highest</span>
+        {cheapestDate && <span className="ml-auto text-emerald-400">★ Best: {cheapestDate}</span>}
+      </div>
     </div>
   )
 }
@@ -289,6 +390,20 @@ export default function FlightIntelligencePage() {
   const [tboFlights, setTboFlights] = useState<TBOFlight[]>([])
   const [tboError, setTboError] = useState<string | null>(null)
   const [tboMessage, setTboMessage] = useState('')
+
+  // Price calendar
+  const [showCalendar, setShowCalendar] = useState(false)
+  const [calendarLoading, setCalendarLoading] = useState(false)
+  const [calendarData, setCalendarData] = useState<{
+    fares: CalendarFare[]
+    cheapestDate: string | null
+    cheapestPrice: number | null
+    currency: string
+  } | null>(null)
+
+  // Fare quote (confirmed price before deep analysis)
+  const [fareQuote, setFareQuote] = useState<FareQuoteResult | null>(null)
+  const [fareQuoteLoading, setFareQuoteLoading] = useState(false)
 
   // Risk analysis (shared)
   const [analyzeTarget, setAnalyzeTarget] = useState<{
@@ -403,6 +518,32 @@ export default function FlightIntelligencePage() {
     }
   }, [origin, destination, flightDate])
 
+  // ── Price calendar fetch ──────────────────────────────
+
+  const handleCalendarFetch = useCallback(async () => {
+    if (!origin || !destination) return
+    setCalendarLoading(true)
+    setCalendarData(null)
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = now.getMonth() + 1
+    try {
+      const res = await fetch(
+        `/api/tbo-calendar?origin=${origin}&destination=${destination}&year=${year}&month=${month}`
+      )
+      const json = await res.json()
+      if (json.success) {
+        setCalendarData({
+          fares: json.data.fares,
+          cheapestDate: json.data.cheapestDate,
+          cheapestPrice: json.data.cheapestPrice,
+          currency: json.data.currency,
+        })
+      }
+    } catch { /* silent */ }
+    finally { setCalendarLoading(false) }
+  }, [origin, destination])
+
   // ── Run risk analysis ─────────────────────────────────
 
   const runAnalysis = useCallback(async (target: {
@@ -491,7 +632,23 @@ export default function FlightIntelligencePage() {
     }
   }, [prevScore])
 
-  const handleTBOAnalyze = useCallback((flight: TBOFlight) => {
+  const handleTBOAnalyze = useCallback(async (flight: TBOFlight) => {
+    setFareQuote(null)
+    // Step 1: confirm fare via FareQuote before deep analysis
+    if (flight.traceId && flight.resultIndex) {
+      setFareQuoteLoading(true)
+      try {
+        const res = await fetch('/api/tbo-farequote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ traceId: flight.traceId, resultIndex: flight.resultIndex }),
+        })
+        const json = await res.json()
+        if (json.success) setFareQuote(json.data as FareQuoteResult)
+      } catch { /* proceed without quote */ }
+      finally { setFareQuoteLoading(false) }
+    }
+    // Step 2: run full risk analysis
     runAnalysis({
       flightNumber: flight.flightNumber,
       origin: flight.origin,
@@ -657,12 +814,66 @@ export default function FlightIntelligencePage() {
                     onChange={e => setFlightDate(e.target.value)}
                   />
                 </div>
-                <div className="flex items-end">
-                  <Button onClick={handleRouteSearch} loading={tboLoading} size="md" className="w-full">
+                <div className="flex items-end gap-2">
+                  <Button onClick={handleRouteSearch} loading={tboLoading} size="md" className="flex-1">
                     {tboLoading ? 'Searching…' : 'Search Flights'}
                   </Button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCalendar(v => !v)
+                      if (!showCalendar && !calendarData) handleCalendarFetch()
+                    }}
+                    title="Price Calendar"
+                    className={cn(
+                      'flex h-10 w-10 items-center justify-center rounded-xl border text-base transition-colors',
+                      showCalendar
+                        ? 'border-indigo-500 bg-indigo-600/20 text-indigo-400'
+                        : 'border-neutral-700 bg-neutral-800/50 text-neutral-400 hover:border-indigo-600 hover:text-indigo-400',
+                    )}
+                  >
+                    📅
+                  </button>
                 </div>
               </div>
+
+              {/* Price Calendar panel */}
+              {showCalendar && (
+                <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <p className="text-xs font-semibold text-neutral-300">
+                      📅 Price Calendar — {origin} → {destination}
+                    </p>
+                    <button
+                      onClick={handleCalendarFetch}
+                      disabled={calendarLoading}
+                      className="text-[10px] text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                    >
+                      {calendarLoading ? 'Loading…' : '↻ Refresh'}
+                    </button>
+                  </div>
+                  {calendarLoading && (
+                    <div className="flex items-center justify-center py-6">
+                      <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+                      <p className="ml-3 text-xs text-neutral-500">Fetching fares for each day…</p>
+                    </div>
+                  )}
+                  {!calendarLoading && calendarData && (
+                    <PriceCalendarGrid
+                      fares={calendarData.fares}
+                      cheapestDate={calendarData.cheapestDate}
+                      currency={calendarData.currency}
+                      selectedDate={flightDate}
+                      onDateSelect={(date) => {
+                        setFlightDate(date)
+                      }}
+                    />
+                  )}
+                  {!calendarLoading && !calendarData && (
+                    <p className="py-4 text-center text-xs text-neutral-600">Enter valid origin &amp; destination, then click ↻ Refresh.</p>
+                  )}
+                </div>
+              )}
 
               {/* Quick route presets */}
               <div className="flex flex-wrap gap-2">
@@ -781,6 +992,7 @@ export default function FlightIntelligencePage() {
                     flight={flight}
                     onAnalyze={handleTBOAnalyze}
                     analyzing={analyzing}
+                    fareQuoteLoading={fareQuoteLoading}
                   />
                 ))}
               </div>
@@ -808,6 +1020,52 @@ export default function FlightIntelligencePage() {
       {analyzeError && (
         <div className="rounded-xl border border-red-800 bg-red-500/10 p-4 text-sm text-red-400">
           {analyzeError}
+        </div>
+      )}
+
+      {/* ── Confirmed Fare Quote ── */}
+      {fareQuote && !analyzing && (
+        <div className={cn(
+          'rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3',
+          fareQuote.isPriceChanged
+            ? 'border-amber-700 bg-amber-500/10'
+            : 'border-emerald-800 bg-emerald-500/10',
+        )}>
+          <div className="flex items-center gap-3">
+            <span className="text-lg">{fareQuote.isPriceChanged ? '⚠️' : '✅'}</span>
+            <div>
+              <p className={cn('text-xs font-semibold', fareQuote.isPriceChanged ? 'text-amber-400' : 'text-emerald-400')}>
+                {fareQuote.isPriceChanged ? 'Price changed since search' : 'Fare confirmed — price held'}
+              </p>
+              <p className="text-[11px] text-neutral-400 mt-0.5">
+                {fareQuote.isRefundable ? '✓ Refundable' : '✗ Non-refundable'}
+                {fareQuote.lastTicketDate && ` · Book by ${fareQuote.lastTicketDate}`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-6">
+            <div className="text-right">
+              <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Base fare</p>
+              <p className="text-sm font-semibold text-neutral-200">
+                {fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}
+                {fareQuote.baseFare.toLocaleString()}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Taxes</p>
+              <p className="text-sm font-semibold text-neutral-200">
+                {fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}
+                {fareQuote.tax.toLocaleString()}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-neutral-500 uppercase tracking-wide">Total</p>
+              <p className={cn('text-base font-bold', fareQuote.isPriceChanged ? 'text-amber-300' : 'text-emerald-300')}>
+                {fareQuote.currency === 'INR' ? '₹' : fareQuote.currency + ' '}
+                {fareQuote.offeredFare.toLocaleString()}
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
