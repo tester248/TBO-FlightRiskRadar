@@ -10,7 +10,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { fetchFlightTrack } from '@/lib/flightTrackingProvider'
+import { fetchFlightTrack, AIRPORT_COORDS } from '@/lib/flightTrackingProvider'
 import type { EnrichedFlightTrack } from '@/lib/flightTrackingProvider'
 import {
   simulateFlightTrack,
@@ -18,22 +18,6 @@ import {
   haversineDistance,
 } from '@/lib/simulationEngine'
 import type { FlightTrackData, Coordinate } from '@/types'
-
-// ─── Known airport coordinates for simulation fallback ──────────────────────
-
-const AIRPORTS: Record<string, Coordinate> = {
-  DXB: { lat: 25.2532, lng: 55.3657 },
-  DEL: { lat: 28.5562, lng: 77.1000 },
-  LHR: { lat: 51.4700, lng: -0.4543 },
-  JFK: { lat: 40.6413, lng: -73.7781 },
-  BOM: { lat: 19.0896, lng: 72.8656 },
-  SIN: { lat: 1.3644, lng: 103.9915 },
-  NRT: { lat: 35.7720, lng: 140.3929 },
-  LAX: { lat: 33.9425, lng: -118.4081 },
-  CDG: { lat: 49.0097, lng: 2.5479 },
-  SYD: { lat: -33.9461, lng: 151.1772 },
-  DXB2: { lat: 25.2532, lng: 55.3657 }, // alias
-}
 
 // Known flight → airport mapping
 const FLIGHT_ROUTES: Record<string, { origin: string; destination: string; departureHour: number }> = {
@@ -75,7 +59,7 @@ function resolveRoute(flightNumber: string): { origin: string; destination: stri
   const prefix = getAirlinePrefix(flightNumber)
   if (prefix && FLIGHT_ROUTES[prefix]) return FLIGHT_ROUTES[prefix]
   // Hash-based selection for unknown airlines so different numbers get different routes
-  const airportCodes = Object.keys(AIRPORTS).filter(k => k !== 'DXB2')
+  const airportCodes = Object.keys(AIRPORT_COORDS).filter(k => k !== 'DXB2')
   let hash = 0
   for (let i = 0; i < flightNumber.length; i++) hash = (hash * 31 + flightNumber.charCodeAt(i)) & 0x7fffffff
   const originIdx = hash % airportCodes.length
@@ -164,7 +148,9 @@ export async function POST(request: NextRequest) {
         // Strip enrichment fields from the FlightTrackData portion
         const { originCode, destCode, originName, destName, airline,
                 scheduledDep, scheduledArr, actualDep,
-                originCoord, destCoord, ...trackOnly } = realData
+                originCoord, destCoord,
+                aircraftType, aircraftReg, distanceKm,
+                ...trackOnly } = realData
         return NextResponse.json({
           success: true,
           data: trackOnly,
@@ -177,6 +163,9 @@ export async function POST(request: NextRequest) {
           scheduledDep,
           scheduledArr,
           actualDep,
+          aircraftType: aircraftType || undefined,
+          aircraftReg:  aircraftReg  || undefined,
+          distanceKm:   distanceKm   ?? undefined,
           timestamp: new Date().toISOString(),
         })
       }
@@ -221,11 +210,13 @@ export async function POST(request: NextRequest) {
 
     // Override resolveRoute with real data if we got it
     let simRoute = resolveRoute(flightNumber)
-    if (simOriginCode && AIRPORTS[simOriginCode]) simRoute = { ...simRoute, origin: simOriginCode }
-    if (simDestCode && AIRPORTS[simDestCode]) simRoute = { ...simRoute, destination: simDestCode }
+    if (simOriginCode && AIRPORT_COORDS[simOriginCode]) simRoute = { ...simRoute, origin: simOriginCode }
+    if (simDestCode && AIRPORT_COORDS[simDestCode]) simRoute = { ...simRoute, destination: simDestCode }
 
-    const originCoordSim = AIRPORTS[simRoute.origin] ?? AIRPORTS.DXB
-    const destCoordSim = AIRPORTS[simRoute.destination] ?? AIRPORTS.DEL
+    const originCoordSim: Coordinate = AIRPORT_COORDS[simRoute.origin] ?? AIRPORT_COORDS['DXB']
+    const destCoordSim: Coordinate   = AIRPORT_COORDS[simRoute.destination] ?? AIRPORT_COORDS['DEL']
+    const simOriginName = AIRPORT_COORDS[simRoute.origin]?.name ?? simRoute.origin
+    const simDestName   = AIRPORT_COORDS[simRoute.destination]?.name ?? simRoute.destination
 
     // Use real scheduled times for auto-progress if available
     let progress: number
@@ -257,8 +248,8 @@ export async function POST(request: NextRequest) {
       data: trackOnly,
       source: 'simulation',
       route: {
-        origin: { code: simRoute.origin, ...originCoordSim },
-        destination: { code: simRoute.destination, ...destCoordSim },
+        origin: { code: simRoute.origin, name: simOriginName, ...originCoordSim },
+        destination: { code: simRoute.destination, name: simDestName, ...destCoordSim },
       },
       ...(simAirline ? { airline: simAirline } : {}),
       ...(simScheduledDep ? { scheduledDep: simScheduledDep } : {}),

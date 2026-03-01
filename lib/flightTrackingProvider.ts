@@ -28,6 +28,9 @@ export interface EnrichedFlightTrack extends FlightTrackData {
   actualDep: string | null
   originCoord: { lat: number; lng: number }
   destCoord: { lat: number; lng: number }
+  aircraftType: string
+  aircraftReg: string
+  distanceKm: number | null
 }
 
 // ─── Cache ──────────────────────────────────────────────────────────────────
@@ -53,7 +56,7 @@ function setCache(key: string, data: EnrichedFlightTrack): void {
 
 // ─── Airport coordinate lookup ───────────────────────────────────────────────
 
-const AIRPORT_COORDS: Record<string, { lat: number; lng: number; name: string }> = {
+export const AIRPORT_COORDS: Record<string, { lat: number; lng: number; name: string }> = {
   DXB: { lat: 25.2532, lng: 55.3657, name: 'Dubai Intl' },
   AUH: { lat: 24.4330, lng: 54.6511, name: 'Abu Dhabi Intl' },
   DOH: { lat: 25.2611, lng: 51.5650, name: 'Hamad Intl' },
@@ -332,6 +335,9 @@ export async function fetchFlightTrack(
       airline:    airlineName,
       scheduledDep, scheduledArr, actualDep,
       originCoord, destCoord,
+      aircraftType: flight.aircraft?.model ?? '',
+      aircraftReg:  flight.aircraft?.reg   ?? '',
+      distanceKm:   flight.greatCircleDistance?.km ?? null,
     }
 
     setCache(cacheKey, enriched)

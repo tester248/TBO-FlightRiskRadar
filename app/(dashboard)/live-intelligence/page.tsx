@@ -22,8 +22,8 @@ interface TrackingResponse {
   success: boolean
   data?: FlightTrackData
   route?: {
-    origin: { code: string; lat: number; lng: number }
-    destination: { code: string; lat: number; lng: number }
+    origin:      { code: string; name?: string; lat: number; lng: number }
+    destination: { code: string; name?: string; lat: number; lng: number }
   }
   source?: 'opensky' | 'aerodatabox' | 'simulation'
   callsign?: string | null
@@ -32,6 +32,9 @@ interface TrackingResponse {
   scheduledDep?: string | null
   scheduledArr?: string | null
   actualDep?: string | null
+  aircraftType?: string
+  aircraftReg?: string
+  distanceKm?: number
   error?: string
 }
 
@@ -84,17 +87,23 @@ export default function LiveIntelligencePage() {
   const [flightInput, setFlightInput] = useState('')
   const [activeFlightNumber, setActiveFlightNumber] = useState<string | null>(null)
   const [trackData, setTrackData] = useState<FlightTrackData | null>(null)
-  const [routeInfo, setRouteInfo] = useState<{ origin: { code: string; lat: number; lng: number }; destination: { code: string; lat: number; lng: number } } | null>(null)
+  const [routeInfo, setRouteInfo] = useState<TrackingResponse['route'] | null>(null)
   const [dataSource, setDataSource] = useState<string | null>(null)
   const [callsign, setCallsign] = useState<string | null>(null)
   const [airline, setAirline] = useState<string | null>(null)
   const [scheduledDep, setScheduledDep] = useState<string | null>(null)
   const [scheduledArr, setScheduledArr] = useState<string | null>(null)
   const [actualDep, setActualDep] = useState<string | null>(null)
+  const [aircraftType, setAircraftType] = useState<string | null>(null)
+  const [aircraftReg, setAircraftReg] = useState<string | null>(null)
+  const [distanceKm, setDistanceKm] = useState<number | null>(null)
+  const [briefing, setBriefing] = useState<string | null>(null)
+  const [briefingLoading, setBriefingLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [autoRefresh, setAutoRefresh] = useState(true)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const briefingFlightRef = useRef<string | null>(null)
 
   // Fetch flight track
   const fetchTrack = useCallback(async (fn: string) => {
@@ -111,17 +120,16 @@ export default function LiveIntelligencePage() {
         return
       }
       setTrackData(json.data ?? null)
-      if (json.route) {
-        setRouteInfo(json.route)
-      } else {
-        setRouteInfo(null) // OpenSky results don't have routes
-      }
+      setRouteInfo(json.route ?? null)
       setDataSource(json.source ?? null)
       setCallsign(json.callsign ?? null)
       setAirline(json.airline ?? null)
       setScheduledDep(json.scheduledDep ?? null)
       setScheduledArr(json.scheduledArr ?? null)
       setActualDep(json.actualDep ?? null)
+      setAircraftType(json.aircraftType ?? null)
+      setAircraftReg(json.aircraftReg ?? null)
+      setDistanceKm(json.distanceKm ?? null)
     } catch {
       setError('Network error. Please try again.')
     }
@@ -140,6 +148,11 @@ export default function LiveIntelligencePage() {
     setScheduledDep(null)
     setScheduledArr(null)
     setActualDep(null)
+    setAircraftType(null)
+    setAircraftReg(null)
+    setDistanceKm(null)
+    setBriefing(null)
+    briefingFlightRef.current = null
     setActiveFlightNumber(flight)
     setLoading(true)
     fetchTrack(flight).finally(() => setLoading(false))
@@ -155,11 +168,62 @@ export default function LiveIntelligencePage() {
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [activeFlightNumber, autoRefresh, fetchTrack])
 
-  // Origin / destination from API response
-  const origin = routeInfo ? { lat: routeInfo.origin.lat, lng: routeInfo.origin.lng } : undefined
+  // Fetch AI briefing once per flight (re-fetch when status changes to airborne)
+  const fetchBriefing = useCallback(async (fn: string, track: FlightTrackData, route: TrackingResponse['route']) => {
+    if (briefingFlightRef.current === fn + track.status) return
+    briefingFlightRef.current = fn + track.status
+    setBriefingLoading(true)
+    try {
+      const res = await fetch('/api/live-briefing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          flightNumber: fn,
+          airline,
+          origin:  route ? { code: route.origin.code, name: route.origin.name } : undefined,
+          dest:    route ? { code: route.destination.code, name: route.destination.name } : undefined,
+          status:  track.status,
+          positionType: track.positionType,
+          altitude: track.altitude,
+          speed:    track.speed,
+          heading:  track.heading,
+          scheduledDep, scheduledArr, actualDep,
+          distanceKm, aircraftType, aircraftReg,
+        }),
+      })
+      const json = await res.json()
+      if (json.success) setBriefing(json.data.briefing)
+    } catch { /* silently fail */ }
+    finally { setBriefingLoading(false) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [airline, scheduledDep, scheduledArr, actualDep, distanceKm, aircraftType, aircraftReg])
+
+  useEffect(() => {
+    if (activeFlightNumber && trackData && routeInfo) {
+      fetchBriefing(activeFlightNumber, trackData, routeInfo)
+    }
+  }, [activeFlightNumber, trackData?.status, routeInfo, fetchBriefing])
+
+  // Derived values
+  const origin      = routeInfo ? { lat: routeInfo.origin.lat,      lng: routeInfo.origin.lng }      : undefined
   const destination = routeInfo ? { lat: routeInfo.destination.lat, lng: routeInfo.destination.lng } : undefined
 
   const badge = trackData ? STATUS_BADGE[trackData.status] ?? STATUS_BADGE.unknown : null
+
+  // Delay in minutes
+  const delayMinutes = scheduledDep && actualDep
+    ? Math.round((new Date(actualDep).getTime() - new Date(scheduledDep).getTime()) / 60000)
+    : null
+
+  // Scheduled flight duration
+  const scheduledDurationMin = scheduledDep && scheduledArr
+    ? Math.round((new Date(scheduledArr).getTime() - new Date(scheduledDep).getTime()) / 60000)
+    : null
+
+  // Time remaining
+  const minsToArrival = scheduledArr
+    ? Math.round((new Date(scheduledArr).getTime() + (delayMinutes && delayMinutes > 0 ? delayMinutes * 60000 : 0) - Date.now()) / 60000)
+    : null
 
   return (
     <div className="space-y-6">
@@ -167,7 +231,7 @@ export default function LiveIntelligencePage() {
       <div>
         <h1 className="text-xl font-bold text-neutral-100 sm:text-2xl">Live Intelligence</h1>
         <p className="mt-1 text-sm text-neutral-400">
-          Live flight tracking via AeroDataBox — real GPS position when airborne, schedule-based interpolation otherwise.
+          Real-time flight tracking via AeroDataBox — live GPS when airborne, schedule-interpolation otherwise. Groq AI generates a live briefing for every flight.
         </p>
       </div>
 
@@ -228,6 +292,7 @@ export default function LiveIntelligencePage() {
 
       {/* Main content grid */}
       {activeFlightNumber && (
+        <>
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           {/* Map */}
           <Card variant="default" padding="none" className="overflow-hidden">
@@ -255,9 +320,16 @@ export default function LiveIntelligencePage() {
                 <p className="mt-0.5 text-xs font-mono text-neutral-500">Callsign: {callsign}</p>
               )}
               {routeInfo && (
-                <p className="mt-1 text-sm text-neutral-400">
-                  {routeInfo.origin.code} → {routeInfo.destination.code}
-                </p>
+                <div className="mt-1">
+                  <p className="text-sm font-semibold text-neutral-200">
+                    {routeInfo.origin.code} → {routeInfo.destination.code}
+                  </p>
+                  {(routeInfo.origin.name || routeInfo.destination.name) && (
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      {routeInfo.origin.name} → {routeInfo.destination.name}
+                    </p>
+                  )}
+                </div>
               )}
               {(scheduledDep || scheduledArr) && (
                 <div className="mt-2 space-y-1">
@@ -281,6 +353,17 @@ export default function LiveIntelligencePage() {
                   )}
                 </div>
               )}
+              {delayMinutes !== null && (
+                <div className="mt-2">
+                  {Math.abs(delayMinutes) < 5 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">✓ On time</span>
+                  ) : delayMinutes > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-400">⚠ +{delayMinutes} min delay</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">↑ {Math.abs(delayMinutes)} min early</span>
+                  )}
+                </div>
+              )}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {trackData?.positionType === 'live-gps' && (
                   <Badge variant="success" className="text-[10px]">• Live GPS · AeroDataBox</Badge>
@@ -300,6 +383,39 @@ export default function LiveIntelligencePage() {
                 )}
               </div>
             </Card>
+
+            {/* AI Live Briefing */}
+            {(briefing || briefingLoading) && (
+              <Card variant="outlined" padding="md">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm">🤖</span>
+                    <h3 className="text-xs font-semibold uppercase tracking-widest text-neutral-500">AI Briefing</h3>
+                    <Badge variant="brand" className="text-[10px]">Groq</Badge>
+                  </div>
+                  {!briefingLoading && briefing && (
+                    <button
+                      onClick={() => { briefingFlightRef.current = null; setBriefing(null); if (activeFlightNumber && trackData && routeInfo) fetchBriefing(activeFlightNumber, trackData, routeInfo) }}
+                      className="text-[10px] text-neutral-600 hover:text-indigo-400 transition-colors">
+                      ↺ Refresh
+                    </button>
+                  )}
+                </div>
+                {briefingLoading ? (
+                  <div className="space-y-2">
+                    {[90, 75, 100, 65].map((w, i) => (
+                      <div key={i} className="h-2.5 rounded-full bg-neutral-800 animate-pulse" style={{ width: `${w}%` }} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {briefing?.split('\n\n').filter(Boolean).map((para, i) => (
+                      <p key={i} className="text-xs leading-relaxed text-neutral-300">{para}</p>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            )}
 
             {/* Telemetry */}
             {trackData && trackData.latitude !== 0 && (
@@ -357,9 +473,87 @@ export default function LiveIntelligencePage() {
             )}
           </div>
         </div>
-      )}
 
-      {/* Empty state */}
+        {/* Intelligence strip - full width below grid */}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {/* Route stats */}
+          {(distanceKm || scheduledDurationMin || (minsToArrival !== null && trackData?.status !== 'landed')) && (
+            <Card variant="outlined" padding="md">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">Route Stats</h3>
+              <div className="space-y-3">
+                {distanceKm ? <TelemetryRow label="Great-circle dist." value={`${Math.round(distanceKm).toLocaleString()} km`} /> : null}
+                {scheduledDurationMin ? (
+                  <TelemetryRow label="Scheduled duration"
+                    value={`${Math.floor(scheduledDurationMin / 60)}h ${scheduledDurationMin % 60}m`} />
+                ) : null}
+                {minsToArrival !== null && minsToArrival > 0 && trackData?.status !== 'landed' ? (
+                  <TelemetryRow label="Est. time to arrival"
+                    value={minsToArrival >= 60 ? `${Math.floor(minsToArrival / 60)}h ${minsToArrival % 60}m` : `${minsToArrival} min`} />
+                ) : null}
+                {minsToArrival !== null && minsToArrival <= 0 && trackData?.status !== 'landed' ? (
+                  <TelemetryRow label="Overdue by" value={`${Math.abs(minsToArrival)} min`} />
+                ) : null}
+                {distanceKm ? (
+                  <TelemetryRow label="CO₂ est. (per pax)" value={`~${Math.round(distanceKm * 0.255)} kg`} />
+                ) : null}
+              </div>
+            </Card>
+          )}
+
+          {/* Aircraft intel */}
+          {(aircraftType || aircraftReg || airline) && (
+            <Card variant="outlined" padding="md">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">Aircraft Intel</h3>
+              <div className="space-y-3">
+                {aircraftType ? <TelemetryRow label="Type" value={aircraftType} /> : null}
+                {aircraftReg  ? <TelemetryRow label="Registration" value={aircraftReg} /> : null}
+                {airline      ? <TelemetryRow label="Operator" value={airline} /> : null}
+                {callsign     ? <TelemetryRow label="Callsign" value={callsign} /> : null}
+              </div>
+            </Card>
+          )}
+
+          {/* Flight assessment */}
+          {trackData && (
+            <Card variant="outlined" padding="md">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-neutral-500">Flight Assessment</h3>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-neutral-500">Data source</span>
+                  <span className="text-xs font-medium text-neutral-300 capitalize">{dataSource ?? 'Unknown'}</span>
+                </div>
+                {delayMinutes !== null && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-neutral-500">Departure</span>
+                    {Math.abs(delayMinutes) < 5 ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">On time</span>
+                    ) : delayMinutes > 0 ? (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-400">+{delayMinutes} min</span>
+                    ) : (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">{Math.abs(delayMinutes)} min early</span>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-neutral-500">Position type</span>
+                  <span className="text-xs font-medium text-neutral-300 capitalize">
+                    {(trackData.positionType ?? 'simulated').replace(/-/g, ' ')}
+                  </span>
+                </div>
+                {trackData.speed > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-neutral-500">Speed ratio</span>
+                    <span className="text-xs font-medium text-neutral-300">
+                      {Math.round((trackData.speed / 490) * 100)}% of typical cruise
+                    </span>
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
+        </div>
+        </>
+      )}
       {!activeFlightNumber && (
         <Card variant="muted" padding="lg" className="flex flex-col items-center justify-center py-20 text-center">
           <svg className="mb-4 h-12 w-12 text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
