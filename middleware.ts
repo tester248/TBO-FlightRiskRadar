@@ -33,9 +33,13 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // ⚠️ DEMO MODE: Skip authentication if no database is available
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL && !process.env.DATABASE_URL) {
-    console.log('[Middleware] No database configured - allowing access (demo mode)')
+  // ⚠️ DEMO MODE: Skip authentication if database is not properly configured
+  // This allows the app to work before Supabase tables are created
+  const hasSupabase = !!process.env.NEXT_PUBLIC_SUPABASE_URL
+  const hasDirectDb = !!process.env.DATABASE_URL
+  
+  if (!hasSupabase && !hasDirectDb) {
+    console.log('[Middleware] ⚠️  No database configured - allowing access (demo mode)')
     
     // Attach mock user info for demo
     const requestHeaders = new Headers(request.headers)
@@ -52,6 +56,12 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(AUTH_COOKIE)?.value
 
   if (!token) {
+    // No auth token - logging debug info
+    console.log('[Middleware] 🔓 No auth token found')
+    console.log('[Middleware]    Supabase configured:', hasSupabase ? '✓' : '✗')
+    console.log('[Middleware]    Direct DB configured:', hasDirectDb ? '✓' : '✗')
+    console.log('[Middleware]    Action: Redirecting to /login')
+    console.log('[Middleware]    💡 TIP: If Supabase tables don\'t exist, run supabase-schema.sql')
     return redirectToLogin(request)
   }
 
