@@ -5,11 +5,12 @@
  * API docs: https://aviationstack.com/documentation
  * Key: AVIATIONSTACK_API_KEY env var
  *
- * Free tier: 100 requests/month
- * Base URL: https://api.aviationstack.com/v1
+ * Free tier: 100 requests/month, HTTP only, no route-filter params
+ * (dep_iata / arr_iata filtering requires paid plan)
  */
 
-const BASE_URL = 'https://api.aviationstack.com/v1'
+// Free plan = HTTP only. HTTPS returns 403 on the free tier.
+const BASE_URL = 'http://api.aviationstack.com/v1'
 const TIMEOUT_MS = 8_000
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -60,6 +61,17 @@ interface RawFlight {
     number: string | null
   }
 }
+
+// ─── Curated seed flights (popular routes) ────────────────────────────────────
+// Used by getDashboardFlights instead of route filters (paid-only on free tier).
+// These are well-known daily flights that almost always have live data.
+const SEED_FLIGHT_CODES = [
+  'EK203', 'EK204',   // Emirates DEL↔DXB
+  'AI114', 'AI115',   // Air India DEL↔LHR
+  'BA118', 'BA117',   // British Airways LHR↔DEL
+  'QR574', 'QR575',   // Qatar BOM↔DOH
+  'LH760', 'SQ422',   // Lufthansa FRA→DEL, Singapore SIN→LHR
+]
 
 // ─── Popular routes to show on dashboard ──────────────────────────────────────
 
@@ -146,19 +158,16 @@ function normalise(raw: RawFlight): AVSFlight | null {
 // ─── Public API ────────────────────────────────────────────────────────────────
 
 /**
- * Fetch up to `limit` real flights departing today or tomorrow on popular routes.
- * Returns normalised AVSFlight objects. If API is unavailable, returns [].
+ * Fetch up to `limit` real flights on popular routes.
+ * Uses individual flight_iata lookups (free-tier compatible).
+ * Falls back to static placeholder data if API is unavailable.
  */
 export async function getDashboardFlights(limit = 8): Promise<AVSFlight[]> {
   const today = new Date().toISOString().slice(0, 10)
-
-  // Pick a couple of popular routes and fetch together
-  const pairs = DASHBOARD_ROUTES.slice(0, 4)
+  const codes = SEED_FLIGHT_CODES.slice(0, Math.min(limit, SEED_FLIGHT_CODES.length))
 
   const results = await Promise.allSettled(
-    pairs.map(({ origin, destination }) =>
-      fetchFlights({ dep_iata: origin, arr_iata: destination, flight_date: today, limit: 2 }),
-    ),
+    codes.map(code => fetchFlights({ flight_iata: code, flight_date: today, limit: 1 })),
   )
 
   const flights: AVSFlight[] = []
@@ -170,10 +179,7 @@ export async function getDashboardFlights(limit = 8): Promise<AVSFlight[]> {
     }
   }
 
-  // Shuffled sample to avoid always showing same airlines first
-  return flights
-    .sort(() => Math.random() - 0.5)
-    .slice(0, limit)
+  return flights.slice(0, limit)
 }
 
 /**

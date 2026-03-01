@@ -129,6 +129,21 @@ export async function GET(_req: NextRequest) {
 
     // No analyses yet — show real live flights from AviationStack as a seed view
     const liveFlights = await getDashboardFlights(8)
+
+    if (liveFlights.length === 0) {
+      // AviationStack unavailable (quota / network) — return empty with a notice
+      return NextResponse.json({
+        success: true,
+        data: {
+          flights: [],
+          count: 0,
+          source: 'empty',
+          notice: 'Analyse a flight to build your personal history. Live feed temporarily unavailable.',
+        },
+        timestamp: new Date().toISOString(),
+      })
+    }
+
     const flights = liveFlights.map(fromAVS)
 
     return NextResponse.json({
