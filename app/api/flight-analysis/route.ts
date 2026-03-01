@@ -20,6 +20,10 @@ import {
 } from '@/lib/riskEngine'
 import { getAirportDelays, getFlightDelayStats, getAirportRouteStats } from '@/lib/aerodatabox'
 import { getAirportWeather, calculateWeatherRisk } from '@/lib/openweather'
+import { getFAAStatus, faaStatusToScore } from '@/lib/faaStatus'
+import { getTravelAdvisory, advisoryToScore, advisoryDescription } from '@/lib/travelAdvisory'
+import { getGPSJamLevel, combineGPSJamScores, gpsJamDescription as buildGPSJamDesc } from '@/lib/gpsJam'
+import { AIRPORTS } from '@/lib/airports'
 
 // ─────────────────────────────────────────────────────────
 // Request / Response types
@@ -153,15 +157,35 @@ export async function POST(
     let resolvedAirlinePerf: number = (validation.data.airlinePerformanceScore as number | undefined) ?? 0.7
     let resolvedWeatherDetails: string | undefined = validation.data.weatherDetails
 
+    // Intelligence scores populated inside real-data block
+    const extraIntelligence: Partial<EnhancedRiskInput> = {}
+
     // ── Real-data mode: origin + destination provided ─────────────────────────
     if (origin && destination) {
       console.log(`[flight-analysis] Fetching live data for ${origin}→${destination} (${flightNumber ?? 'no flight#'})`)
 
-      const [delayResults, weatherResult, routeResult, flightDelayResult] = await Promise.allSettled([
+      // Resolve destination country for travel advisory lookup
+      const destAirport = AIRPORTS.find(a => a.iata === destination)
+      const destCountry = destAirport?.country ?? ''
+
+      const [
+        delayResults,
+        weatherResult,
+        routeResult,
+        flightDelayResult,
+        faaResult,
+        advisoryResult,
+        gpsOriginResult,
+        gpsDestResult,
+      ] = await Promise.allSettled([
         getAirportDelays([origin, destination]),
         getAirportWeather(origin),
         getAirportRouteStats(origin),
         flightNumber ? getFlightDelayStats(flightNumber) : Promise.resolve(null),
+        getFAAStatus(origin),
+        destCountry ? getTravelAdvisory(destCountry) : Promise.resolve(null),
+        getGPSJamLevel(origin),
+        getGPSJamLevel(destination),
       ])
 
       // Airport delays → historicalDelayRate
@@ -207,6 +231,41 @@ export async function POST(
       } else {
         console.warn('[flight-analysis] Flight delay stats unavailable, using fallback')
       }
+
+      // FAA ground stop/delay → faaGroundStopScore
+      const faaStatus = faaResult.status === 'fulfilled' ? faaResult.value : null
+      const resolvedFAAScore = faaStatusToScore(faaStatus)
+      const resolvedFAADesc = faaStatus?.reason ?? 'FAA status unavailable'
+      if (resolvedFAAScore > 0) {
+        console.log(`[flight-analysis] FAA advisory score: ${resolvedFAAScore} — ${resolvedFAADesc}`)
+      }
+
+      // Travel advisory → travelAdvisoryScore
+      const advisory = advisoryResult.status === 'fulfilled' ? advisoryResult.value : null
+      const resolvedAdvisoryScore = advisoryToScore(advisory)
+      const resolvedAdvisoryDesc = advisoryDescription(advisory)
+      if (resolvedAdvisoryScore > 0) {
+        console.log(`[flight-analysis] Travel advisory score: ${resolvedAdvisoryScore} — ${resolvedAdvisoryDesc}`)
+      }
+
+      // GPS jam → gpsJamScore
+      const gpsOrigin = gpsOriginResult.status === 'fulfilled' ? gpsOriginResult.value : null
+      const gpsDest = gpsDestResult.status === 'fulfilled' ? gpsDestResult.value : null
+      const resolvedGPSScore = combineGPSJamScores(gpsOrigin, gpsDest)
+      const resolvedGPSDesc = buildGPSJamDesc(gpsOrigin, gpsDest)
+      if (resolvedGPSScore > 0) {
+        console.log(`[flight-analysis] GPS jam score: ${resolvedGPSScore} — ${resolvedGPSDesc}`)
+      }
+
+      // Store in outer scope for riskInput assembly below
+      Object.assign(extraIntelligence, {
+        faaGroundStopScore: resolvedFAAScore,
+        faaDescription: resolvedFAADesc,
+        travelAdvisoryScore: resolvedAdvisoryScore,
+        travelAdvisoryDescription: resolvedAdvisoryDesc,
+        gpsJamScore: resolvedGPSScore,
+        gpsJamDescription: resolvedGPSDesc,
+      })
     }
 
     // ── Assemble enhanced risk input ──────────────────────────────────────────
@@ -220,6 +279,7 @@ export async function POST(
       durationMinutes,
       layoverMinutes,
       isRedEye,
+      ...extraIntelligence,
     }
 
     const riskAssessment = calculateEnhancedRisk(riskInput)

@@ -302,6 +302,18 @@ export interface EnhancedRiskInput extends RiskInput {
   layoverMinutes?: number;
   /** Whether this is a red-eye flight (22:00–06:00) */
   isRedEye?: boolean;
+  /** FAA ground stop / ground delay score (0–100). US airports only. */
+  faaGroundStopScore?: number;
+  /** Human-readable FAA advisory description */
+  faaDescription?: string;
+  /** Travel advisory score from US State Dept (0–90). */
+  travelAdvisoryScore?: number;
+  /** Human-readable travel advisory description */
+  travelAdvisoryDescription?: string;
+  /** GPS / GNSS interference score (0–75). */
+  gpsJamScore?: number;
+  /** Human-readable GPS interference description */
+  gpsJamDescription?: string;
 }
 
 export interface EnhancedRiskAssessment extends RiskAssessment {
@@ -466,9 +478,15 @@ export function calculateEnhancedRisk(
   const fatigueScore = calculateFatigueScore(input.durationMinutes ?? 0);
   const redEyePenalty = calculateRedEyePenalty(input.isRedEye ?? false);
 
-  // Supplementary contribution: 15% of combined average
+  // External intelligence scores (clamped 0–100)
+  const faaScore = Math.min(Math.max(input.faaGroundStopScore ?? 0, 0), 100);
+  const advisoryScore = Math.min(Math.max(input.travelAdvisoryScore ?? 0, 0), 100);
+  const gpsScore = Math.min(Math.max(input.gpsJamScore ?? 0, 0), 100);
+
+  // Supplementary contribution: 15% of combined average (all 7 supplementary factors)
   const supplementaryAvg =
-    (refundabilityRisk + layoverRisk + fatigueScore + redEyePenalty) / 4;
+    (refundabilityRisk + layoverRisk + fatigueScore + redEyePenalty +
+      faaScore + advisoryScore + gpsScore) / 7;
   const supplementaryContribution = supplementaryAvg * 0.15;
 
   // ── 3. Congestion multiplier ───────────────────────────
@@ -561,6 +579,42 @@ export function calculateEnhancedRisk(
       description: redEyePenalty > 0
         ? "Overnight flight — disrupted sleep schedule."
         : "Daytime departure — no red-eye penalty.",
+      category: "supplementary",
+    },
+    {
+      name: "FAA Ground Advisory",
+      score: faaScore,
+      maxScore: 100,
+      icon: "🛑",
+      description: input.faaDescription?.length
+        ? input.faaDescription
+        : faaScore === 0
+          ? "No active FAA ground stops or delays."
+          : "Active FAA advisory affecting this airport.",
+      category: "supplementary",
+    },
+    {
+      name: "Travel Advisory",
+      score: advisoryScore,
+      maxScore: 100,
+      icon: "🌐",
+      description: input.travelAdvisoryDescription?.length
+        ? input.travelAdvisoryDescription
+        : advisoryScore === 0
+          ? "Destination has no elevated travel advisory."
+          : "Destination has an active travel warning.",
+      category: "supplementary",
+    },
+    {
+      name: "GPS Interference",
+      score: gpsScore,
+      maxScore: 100,
+      icon: "📡",
+      description: input.gpsJamDescription?.length
+        ? input.gpsJamDescription
+        : gpsScore === 0
+          ? "No significant GPS interference detected on this route."
+          : "Elevated GPS / GNSS interference reported in the flight region.",
       category: "supplementary",
     },
   ];

@@ -781,7 +781,7 @@ export default function FlightIntelligencePage() {
             <div className="text-center">
               <p className="text-sm font-semibold text-neutral-200">Running risk analysis…</p>
               <p className="mt-1 text-xs text-neutral-500">
-                Fetching AeroDataBox delay history · OpenWeather forecast · Groq AI insights
+                Fetching AeroDataBox · OpenWeather · FAA status · State Dept advisories · GPSJam
               </p>
             </div>
           </div>
@@ -808,7 +808,7 @@ export default function FlightIntelligencePage() {
             </div>
             <div className="flex items-center gap-2 text-xs text-neutral-500">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Live data · AeroDataBox + OpenWeather + Groq AI
+              Live data · AeroDataBox + OpenWeather + FAA + State Dept + GPSJam + Groq AI
             </div>
           </div>
 
