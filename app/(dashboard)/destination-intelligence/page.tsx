@@ -328,6 +328,152 @@ function ConciergePanel({ destination }: { destination: DestinationData }) {
   )
 }
 
+// ─── TBO Hotel Search ───────────────────────────────────
+
+interface TBOHotel {
+  hotelCode: string
+  hotelName: string
+  address: string
+  city: string
+  rating: number
+  minPrice: number
+  currency: string
+  amenities: string[]
+  refundable: boolean
+  cancellationPolicy: string
+  isCurated?: boolean
+}
+
+function StarRating({ n }: { n: number }) {
+  return (
+    <span className="flex items-center gap-0.5">
+      {Array.from({ length: 5 }).map((_, i) => (
+        <svg key={i} className={cn('h-3 w-3', i < n ? 'text-amber-400' : 'text-neutral-700')} fill="currentColor" viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      ))}
+    </span>
+  )
+}
+
+function HotelSearchPanel({ destination }: { destination: DestinationData }) {
+  const tomorrow  = new Date(); tomorrow.setDate(tomorrow.getDate() + 1)
+  const dayAfter  = new Date(); dayAfter.setDate(dayAfter.getDate() + 2)
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+
+  const [checkIn,  setCheckIn]  = useState(fmt(tomorrow))
+  const [checkOut, setCheckOut] = useState(fmt(dayAfter))
+  const [adults,   setAdults]   = useState(1)
+  const [hotels,   setHotels]   = useState<TBOHotel[] | null>(null)
+  const [loading,  setLoading]  = useState(false)
+  const [isFallback, setIsFallback] = useState(false)
+  const [error,    setError]    = useState<string | null>(null)
+
+  async function search() {
+    setLoading(true); setError(null)
+    try {
+      const res = await fetch('/api/tbo-hotels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ iata: destination.iata, checkIn, checkOut, adults }),
+      })
+      const json = await res.json()
+      if (!json.success) { setError(json.error ?? 'Search failed'); return }
+      setHotels(json.data.hotels)
+      setIsFallback(json.isFallback ?? false)
+    } catch { setError('Network error — please try again.') }
+    finally { setLoading(false) }
+  }
+
+  // currency symbol helper
+  const sym = (c: string) => c === 'INR' ? '₹' : c === 'AED' ? 'AED ' : c === 'USD' ? '$' : c + ' '
+
+  return (
+    <Card variant="default">
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/20 text-sm">🏨</div>
+          <CardTitle>Hotel Search</CardTitle>
+          <Badge variant="success" className="ml-auto text-[10px]">TBO Hotels</Badge>
+        </div>
+        <CardDescription>Live rates via TBO Hotel API for {destination.city}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {/* Search controls */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="col-span-2 sm:col-span-1">
+            <label className="mb-1 block text-[10px] font-medium uppercase tracking-widest text-neutral-500">Check-in</label>
+            <input type="date" className="input w-full text-xs" value={checkIn}
+              onChange={e => setCheckIn(e.target.value)} min={fmt(tomorrow)} />
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <label className="mb-1 block text-[10px] font-medium uppercase tracking-widest text-neutral-500">Check-out</label>
+            <input type="date" className="input w-full text-xs" value={checkOut}
+              onChange={e => setCheckOut(e.target.value)} min={checkIn} />
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] font-medium uppercase tracking-widest text-neutral-500">Adults</label>
+            <select className="input w-full text-xs" value={adults} onChange={e => setAdults(Number(e.target.value))}>
+              {[1,2,3,4].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button onClick={search} disabled={loading}
+              className="btn btn-primary w-full flex items-center justify-center gap-1.5 text-xs disabled:opacity-50">
+              {loading
+                ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                : <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>}
+              Search
+            </button>
+          </div>
+        </div>
+
+        {error && <p className="mt-3 text-xs text-red-400">{error}</p>}
+
+        {/* Results */}
+        {hotels && (
+          <div className="mt-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-neutral-400">{hotels.length} hotel{hotels.length !== 1 ? 's' : ''} found</p>
+              {isFallback
+                ? <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-400">Curated suggestions</span>
+                : <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-400">● Live TBO prices</span>}
+            </div>
+            {hotels.map((h) => (
+              <div key={h.hotelCode}
+                className="flex flex-col gap-2 rounded-2xl border border-neutral-800 bg-neutral-800/40 p-4 transition-colors hover:border-neutral-700">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="truncate text-sm font-semibold text-neutral-100">{h.hotelName}</p>
+                    <p className="mt-0.5 text-[11px] text-neutral-500 truncate">{h.address}</p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <StarRating n={h.rating} />
+                      {h.refundable && (
+                        <span className="rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">Free cancel</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex-shrink-0 text-right">
+                    <p className="text-base font-bold text-neutral-100">{sym(h.currency)}{h.minPrice.toLocaleString()}</p>
+                    <p className="text-[10px] text-neutral-500">per night</p>
+                  </div>
+                </div>
+                {h.amenities.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {h.amenities.slice(0, 5).map((a, i) => (
+                      <span key={i} className="rounded-full bg-neutral-700/60 px-2 py-0.5 text-[10px] text-neutral-400">{a}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 // ─── Safety score badge ──────────────────────────────────
 
 function SafetyScoreBadge({ score }: { score: number }) {
@@ -617,6 +763,9 @@ export default function DestinationIntelligencePage() {
 
               {/* AI Destination Concierge */}
               <ConciergePanel destination={selected} />
+
+              {/* Hotel Search */}
+              <HotelSearchPanel destination={selected} />
 
               {/* Advisories */}
               <Card variant="default">
