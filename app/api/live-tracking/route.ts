@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchFlightTrack } from '@/lib/flightTrackingProvider'
-// OpenSky Removed
+import type { EnrichedFlightTrack } from '@/lib/flightTrackingProvider'
 import {
   simulateFlightTrack,
   autoProgress,
@@ -184,19 +184,26 @@ export async function POST(request: NextRequest) {
 
     // ── 2. Try AeroDataBox for IATA flight numbers ──────────────
     if (!isHex) {
-      const realData = await fetchFlightTrack(flightNumber, date)
+      const realData: EnrichedFlightTrack | null = await fetchFlightTrack(flightNumber, date)
       const hasPosition = realData && (realData.latitude !== 0 || realData.longitude !== 0)
 
-      if (hasPosition) {
-        const route = resolveRoute(flightNumber)
+      if (hasPosition && realData) {
+        // Strip enrichment fields from the FlightTrackData portion
+        const { originCode, destCode, originName, destName, airline,
+                scheduledDep, scheduledArr, actualDep,
+                originCoord, destCoord, ...trackOnly } = realData
         return NextResponse.json({
           success: true,
-          data: realData,
-          source: 'aerodatabox',
+          data: trackOnly,
+          source: realData.isSimulated ? 'simulation' : 'aerodatabox',
           route: {
-            origin: { code: route.origin, ...AIRPORTS[route.origin] },
-            destination: { code: route.destination, ...AIRPORTS[route.destination] },
+            origin: { code: originCode, name: originName, ...originCoord },
+            destination: { code: destCode, name: destName, ...destCoord },
           },
+          airline,
+          scheduledDep,
+          scheduledArr,
+          actualDep,
           timestamp: new Date().toISOString(),
         })
       }

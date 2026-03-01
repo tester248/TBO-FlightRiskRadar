@@ -397,3 +397,275 @@ export function isValidIATA(code: string): boolean {
 export function isValidDateFormat(date: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date);
 }
+
+// ─────────────────────────────────────────────────────────
+// FareQuote
+// ─────────────────────────────────────────────────────────
+
+export interface TBOMiniFareRule {
+  JourneyPoints: string;
+  Type: 'Cancellation' | 'Reissue';
+  From: string;
+  To: string;
+  Unit: string;
+  Details: string;
+}
+
+export interface TBOFareQuoteResult {
+  resultIndex: string;
+  traceId: string;
+  isPriceChanged: boolean;
+  publishedFare: number;
+  offeredFare: number;
+  currency: string;
+  baseFare: number;
+  tax: number;
+  isRefundable: boolean;
+  isLCC: boolean;
+  miniFareRules: TBOMiniFareRule[][];
+  lastTicketDate: string | null;
+}
+
+interface TBOFareQuoteRaw {
+  IsPriceChanged: boolean;
+  Results: {
+    ResultIndex: string;
+    IsLCC: boolean;
+    IsRefundable: boolean;
+    Fare: {
+      PublishedFare: number;
+      OfferedFare: number;
+      Currency: string;
+      BaseFare: number;
+      Tax: number;
+    };
+    MiniFareRules?: TBOMiniFareRule[][];
+    LastTicketDate?: string;
+  };
+}
+
+interface TBOFareQuoteResponse {
+  Response: {
+    TraceId: string;
+    Results: TBOFareQuoteRaw[];
+    Error?: { ErrorCode: number; ErrorMessage: string };
+  };
+}
+
+/**
+ * Get confirmed fare quote for a specific result index.
+ * Call after Search to confirm the price before booking.
+ */
+export async function getFareQuote(traceId: string, resultIndex: string): Promise<TBOFareQuoteResult> {
+  const token = await authenticateTBO();
+
+  const payload = {
+    EndUserIp: TBO_CONFIG.credentials.EndUserIp,
+    TokenId: token,
+    TraceId: traceId,
+    ResultIndex: resultIndex,
+  };
+
+  const res = await fetch('http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareQuote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!res.ok) throw new Error(`TBO FareQuote failed: ${res.status}`);
+
+  const data: TBOFareQuoteResponse = await res.json();
+
+  if (data.Response?.Error && data.Response.Error.ErrorCode !== 0) {
+    throw new Error(data.Response.Error.ErrorMessage || 'FareQuote error');
+  }
+
+  const raw = data.Response?.Results?.[0];
+  if (!raw) throw new Error('No FareQuote result returned');
+
+  const result = raw.Results;
+
+  return {
+    resultIndex: result.ResultIndex,
+    traceId: data.Response.TraceId,
+    isPriceChanged: raw.IsPriceChanged,
+    publishedFare: result.Fare.PublishedFare,
+    offeredFare: result.Fare.OfferedFare,
+    currency: result.Fare.Currency,
+    baseFare: result.Fare.BaseFare,
+    tax: result.Fare.Tax,
+    isRefundable: result.IsRefundable,
+    isLCC: result.IsLCC,
+    miniFareRules: result.MiniFareRules ?? [],
+    lastTicketDate: result.LastTicketDate ?? null,
+  };
+}
+
+// ─────────────────────────────────────────────────────────
+// FareRule
+// ─────────────────────────────────────────────────────────
+
+export interface TBOFareRule {
+  airline: string;
+  origin: string;
+  destination: string;
+  fareBasisCode: string;
+  fareRestriction: string;
+  fareRuleDetail: string;
+}
+
+/**
+ * Get full fare rules (cancellation policy text) for a flight.
+ */
+export async function getFareRule(traceId: string, resultIndex: string): Promise<TBOFareRule[]> {
+  const token = await authenticateTBO();
+
+  const payload = {
+    EndUserIp: TBO_CONFIG.credentials.EndUserIp,
+    TokenId: token,
+    TraceId: traceId,
+    ResultIndex: resultIndex,
+  };
+
+  const res = await fetch('http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareRule', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!res.ok) throw new Error(`TBO FareRule failed: ${res.status}`);
+
+  const data = await res.json();
+
+  if (data.Response?.Error && data.Response.Error.ErrorCode !== 0) {
+    throw new Error(data.Response.Error.ErrorMessage || 'FareRule error');
+  }
+
+  const rules: TBOFareRule[] = (data.Response?.FareRules ?? []).map((r: {
+    Airline: string
+    Origin: string
+    Destination: string
+    FareBasisCode: string
+    FareRestriction: string
+    FareRuleDetail: string
+  }) => ({
+    airline: r.Airline,
+    origin: r.Origin,
+    destination: r.Destination,
+    fareBasisCode: r.FareBasisCode,
+    fareRestriction: r.FareRestriction,
+    fareRuleDetail: r.FareRuleDetail,
+  }));
+
+  return rules;
+}
+
+// ─────────────────────────────────────────────────────────
+// Calendar Fare
+// ─────────────────────────────────────────────────────────
+
+export interface TBOCalendarFareDay {
+  date: string;        // YYYY-MM-DD
+  price: number;
+  currency: string;
+  available: boolean;
+}
+
+/**
+ * Get cheapest available fare for each day in a month on a route.
+ * Uses repeated lightweight searches (TBO doesn't expose a dedicated calendar endpoint publicly).
+ * Searches 7-day windows covering the target month.
+ */
+export async function getCalendarFares(
+  origin: string,
+  destination: string,
+  year: number,
+  month: number, // 1-12
+): Promise<TBOCalendarFareDay[]> {
+  const token = await authenticateTBO();
+
+  // Build list of dates in the month that are today or future
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const dates: string[] = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(year, month - 1, d);
+    if (date >= today) {
+      dates.push(`${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    }
+  }
+
+  if (dates.length === 0) return [];
+
+  // Search for each date in parallel batches of 5
+  const BATCH = 5;
+  const results: TBOCalendarFareDay[] = [];
+
+  for (let i = 0; i < dates.length; i += BATCH) {
+    const batch = dates.slice(i, i + BATCH);
+    const batchResults = await Promise.allSettled(
+      batch.map(async (date) => {
+        const flightDate = `${date}T00:00:00`;
+        const payload = {
+          EndUserIp: TBO_CONFIG.credentials.EndUserIp,
+          TokenId: token,
+          AdultCount: 1,
+          ChildCount: 0,
+          InfantCount: 0,
+          DirectFlight: false,
+          OneStopFlight: false,
+          JourneyType: 1,
+          PreferredAirlines: null,
+          Segments: [{
+            Origin: origin.toUpperCase(),
+            Destination: destination.toUpperCase(),
+            FlightCabinClass: 1,
+            PreferredDepartureTime: flightDate,
+            PreferredArrivalTime: flightDate,
+          }],
+          Sources: null,
+        };
+
+        const res = await fetch(TBO_CONFIG.searchUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(30000),
+        });
+
+        if (!res.ok) throw new Error(`search failed ${res.status}`);
+        const data: TBOSearchResponse = await res.json();
+
+        const allFlights = (data.Response?.Results ?? []).flat();
+        if (allFlights.length === 0) {
+          return { date, price: 0, currency: 'INR', available: false };
+        }
+
+        const cheapest = allFlights.reduce((min: TBOFlightRaw, f: TBOFlightRaw) =>
+          f.Fare.PublishedFare < min.Fare.PublishedFare ? f : min
+        );
+
+        return {
+          date,
+          price: cheapest.Fare.PublishedFare,
+          currency: cheapest.Fare.Currency,
+          available: true,
+        };
+      })
+    );
+
+    batchResults.forEach((r, idx) => {
+      if (r.status === 'fulfilled') {
+        results.push(r.value);
+      } else {
+        results.push({ date: batch[idx], price: 0, currency: 'INR', available: false });
+      }
+    });
+  }
+
+  return results.sort((a, b) => a.date.localeCompare(b.date));
+}

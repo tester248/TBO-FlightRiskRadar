@@ -28,6 +28,10 @@ interface TrackingResponse {
   source?: 'opensky' | 'aerodatabox' | 'simulation'
   callsign?: string | null
   icao24?: string
+  airline?: string | null
+  scheduledDep?: string | null
+  scheduledArr?: string | null
+  actualDep?: string | null
   error?: string
 }
 
@@ -65,6 +69,15 @@ function formatTime(epoch: number): string {
   return new Date(epoch).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+function formatScheduleTime(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
+  } catch {
+    return null
+  }
+}
+
 // ─── Page ───────────────────────────────────────────────────────────────────
 
 export default function LiveIntelligencePage() {
@@ -74,6 +87,10 @@ export default function LiveIntelligencePage() {
   const [routeInfo, setRouteInfo] = useState<{ origin: { code: string; lat: number; lng: number }; destination: { code: string; lat: number; lng: number } } | null>(null)
   const [dataSource, setDataSource] = useState<string | null>(null)
   const [callsign, setCallsign] = useState<string | null>(null)
+  const [airline, setAirline] = useState<string | null>(null)
+  const [scheduledDep, setScheduledDep] = useState<string | null>(null)
+  const [scheduledArr, setScheduledArr] = useState<string | null>(null)
+  const [actualDep, setActualDep] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [autoRefresh, setAutoRefresh] = useState(true)
@@ -101,6 +118,10 @@ export default function LiveIntelligencePage() {
       }
       setDataSource(json.source ?? null)
       setCallsign(json.callsign ?? null)
+      setAirline(json.airline ?? null)
+      setScheduledDep(json.scheduledDep ?? null)
+      setScheduledArr(json.scheduledArr ?? null)
+      setActualDep(json.actualDep ?? null)
     } catch {
       setError('Network error. Please try again.')
     }
@@ -115,6 +136,10 @@ export default function LiveIntelligencePage() {
     setRouteInfo(null)
     setDataSource(null)
     setCallsign(null)
+    setAirline(null)
+    setScheduledDep(null)
+    setScheduledArr(null)
+    setActualDep(null)
     setActiveFlightNumber(flight)
     setLoading(true)
     fetchTrack(flight).finally(() => setLoading(false))
@@ -223,6 +248,9 @@ export default function LiveIntelligencePage() {
                 <h2 className="text-lg font-bold text-neutral-100">{activeFlightNumber}</h2>
                 {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
               </div>
+              {airline && (
+                <p className="mt-0.5 text-xs text-neutral-400 font-medium">{airline}</p>
+              )}
               {callsign && (
                 <p className="mt-0.5 text-xs font-mono text-neutral-500">Callsign: {callsign}</p>
               )}
@@ -230,6 +258,28 @@ export default function LiveIntelligencePage() {
                 <p className="mt-1 text-sm text-neutral-400">
                   {routeInfo.origin.code} → {routeInfo.destination.code}
                 </p>
+              )}
+              {(scheduledDep || scheduledArr) && (
+                <div className="mt-2 space-y-1">
+                  {scheduledDep && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-neutral-500">Sched. Dep</span>
+                      <span className="font-mono text-neutral-300">{formatScheduleTime(scheduledDep)}</span>
+                    </div>
+                  )}
+                  {actualDep && actualDep !== scheduledDep && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-neutral-500">Actual Dep</span>
+                      <span className="font-mono text-amber-400">{formatScheduleTime(actualDep)}</span>
+                    </div>
+                  )}
+                  {scheduledArr && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-neutral-500">Sched. Arr</span>
+                      <span className="font-mono text-neutral-300">{formatScheduleTime(scheduledArr)}</span>
+                    </div>
+                  )}
+                </div>
               )}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {trackData?.isSimulated && (

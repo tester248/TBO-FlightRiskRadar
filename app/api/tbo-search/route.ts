@@ -15,7 +15,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { searchTBOFlights, isValidIATA, isValidDateFormat, type TBOFlightResult } from "@/lib/tboAir";
-import { queryRouteDelays } from "@/lib/kaggleDelays"
 import { getAirportDelays } from "@/lib/aerodatabox"
 import { calculateEnhancedRisk, type EnhancedRiskInput, type EnhancedRiskAssessment } from "@/lib/riskEngine";
 
@@ -205,25 +204,27 @@ export async function POST(request: NextRequest): Promise<NextResponse<TBOSearch
       });
     }
 
-    // Step 2: Fetch OpenSky historical data (graceful fallback)
-    let routeStats: any = null;
+    // Step 2: Fetch AeroDataBox historical delay data for origin airport
+    let airportDelayRate = 0.25; // fallback 25 %
+    let airportDelayScore = 75;  // fallback score
     try {
-      console.log(`[TBO Search] Fetching OpenSky historical data for ${origin} → ${destination}`);
-      routeStats = null;
-      
-      if (routeStats) {
-        console.log(`[TBO Search] ✅ OpenSky: ${routeStats.totalFlights} historical flights, delay rate: ${(routeStats.historicalDelayRate * 100).toFixed(1)}%`);
-      } else {
-        console.log('[TBO Search] ⚠️  OpenSky unavailable, using fallback data');
+      const delayData = await getAirportDelays([origin]);
+      if (delayData && delayData.delays && delayData.delays.length > 0) {
+        const d = delayData.delays[0];
+        // Use departure cancel rate + delay index (0-5 scale → pct) as proxy
+        const cancelRate = d.departures.cancelRate ?? 0;
+        const delayPct = (d.departures.delayIndex / 5) * 0.6; // 60% weight on delay index
+        airportDelayRate = Math.min(1, cancelRate * 0.4 + delayPct);
+        airportDelayScore = Math.max(0, 100 - airportDelayRate * 100);
+        console.log(`[TBO Search] ✅ AeroDataBox: origin delay rate ${(airportDelayRate * 100).toFixed(1)}%`);
       }
     } catch (error) {
-      console.warn('[TBO Search] OpenSky query failed:', error);
-      routeStats = null;
+      console.warn('[TBO Search] AeroDataBox fetch failed, using fallback:', error);
     }
 
     // Determine risk input values
-    const historicalDelayRate = routeStats?.historicalDelayRate ?? 0.25; // Fallback: 25%
-    const routeFrequencyScore = routeStats?.reliabilityScore ? routeStats.reliabilityScore / 100 : 0.75; // Fallback: 75%
+    const historicalDelayRate = airportDelayRate;
+    const routeFrequencyScore = airportDelayScore / 100;
 
     // Step 3: Calculate risk scores for each flight
     const flightsWithRisk: FlightWithRisk[] = await Promise.all(
@@ -250,15 +251,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<TBOSearch
             riskScore: riskAssessment.overallScore,
             riskLevel: riskAssessment.riskLevel,
             riskAssessment,
-            historicalData: routeStats
-              ? {
-                  totalFlights: routeStats.totalFlights,
-                  dataSource: 'OpenSky Network',
-                  dateRange: routeStats.dateRange,
-                }
-              : {
+            historicalData: {
                   totalFlights: 0,
-                  dataSource: 'Estimated',
+                  dataSource: 'AeroDataBox',
                 },
           };
         } catch (error) {
