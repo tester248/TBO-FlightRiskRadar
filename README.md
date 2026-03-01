@@ -15,7 +15,7 @@
 
 ## 🎯 What Is FlightRiskRadar?
 
-FlightRiskRadar is a full-stack flight intelligence platform built for the **TBO Hackathon 2026**. It combines real-time flight search via the **TBO Air API**, live flight tracking via **AeroDataBox**, multi-source risk scoring, and an **AI travel assistant** (text + voice) — all in a single Next.js 15 App Router application.
+FlightRiskRadar is a full-stack flight intelligence platform built for the **TBO Hackathon 2026**. It combines real-time flight search via the **TBO Air API**, live flight tracking via **AeroDataBox**, multi-source risk scoring, persistent flight history via **Supabase**, and an **AI travel assistant** (text + voice) — all in a single Next.js 15 App Router application.
 
 **Core Innovation:**
 Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** a 0–100 risk score aggregated from seven live data sources — delay history, weather, airline performance, route congestion, FAA ground advisories, government travel warnings, and GPS interference — explained in plain English by Groq AI.
@@ -39,7 +39,18 @@ Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** 
 
 ## 🚀 Features
 
-### 1. Flight Intelligence (`/flight-intelligence`) — AI-powered risk analysis
+### 1. Itinerary Connector (Dashboard)
+
+Paste anything — a flight number, booking reference, or email text. The connector extracts IATA flight codes in real time and routes you directly to Flight Intelligence with a single click. Quick-pick examples: EK203 · AI115 · BA178.
+
+### 2. Real-Time Dashboard (`/dashboard`)
+
+- **Stats cards** pull from Supabase (`flight_analyses` table) — flights analysed, avg risk score, unique routes, active alerts
+- **Recent flights** shows your actual analysis history enriched with live AviationStack status and delay badges
+- Falls back to live AviationStack feed (EK203, AI114, QR574…) when history is empty
+- Login via **Supabase Auth** (`supabase.auth.signInWithPassword`) — works with `auth.users` credentials directly
+
+### 3. Flight Intelligence (`/flight-intelligence`) — AI-powered risk analysis
 
 The flagship feature. Two search modes — no manual origin/destination required.
 
@@ -194,33 +205,19 @@ Supplementary (15% combined, averaged across 7 factors):
 
 ---
 
-## 🔌 API Credentials (Hackathon UAT)
+## 🔌 API Reference
 
-### TBO Air API
-| Field | Value |
-|---|---|
-| Auth URL | `http://Sharedapi.tektravels.com/SharedData.svc/rest/Authenticate` |
-| Search URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/Search` |
-| FareQuote URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareQuote` |
-| FareRule URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareRule` |
-| Client ID | `ApiIntegrationNew` |
-| Username | `Hackathon` |
-| Password | `Hackathon@1234` |
-| Token TTL | 24 hrs (00:00–23:59) — cached in-process, generated once per day |
+> TBO API credentials are provided separately by the hackathon organizers and are not included in this repository.
 
-### TBO B2B Portal
-| Field | Value |
-|---|---|
-| URL | https://api.tektravels.com |
-| Username | `Hackathon` |
-| Password | `Hackathon@123` |
+### External APIs
 
-### Other APIs
 | Service | Purpose | Auth | Free Tier |
 |---|---|---|---|
 | **AeroDataBox** (RapidAPI) | Live positions, delays, flight lookup | `RAPIDAPI_KEY` | 500 req/month |
 | **OpenWeather** | 5-day weather forecast | `OPENWEATHER_API_KEY` | 1,000 req/day |
 | **Groq** | Llama 3.3 70B inference | `GROQ_API_KEY` | 14,400 req/day |
+| **AviationStack** | Live dashboard flight feed | `AVIATIONSTACK_API_KEY` | 100 req/month (HTTP only) |
+| **Supabase** | Auth + flight history | `NEXT_PUBLIC_SUPABASE_URL` / `ANON_KEY` | 500 MB · 2 GB transfer |
 | **FAA NASSTATUS** | US airport ground stops / delays | None | Unlimited |
 | **US State Dept RSS** | Travel advisory levels by country | None | Unlimited |
 | **gpsjam.org** | GPS/GNSS interference hex grid | None | Unlimited |
@@ -285,18 +282,34 @@ npm run dev                  # → http://localhost:3000
 ### Required `.env.local` Keys
 
 ```dotenv
-TBO_AIR_CLIENT_ID=ApiIntegrationNew
-TBO_AIR_USERNAME=Hackathon
-TBO_AIR_PASSWORD=Hackathon@1234
+# TBO Air API — credentials provided by TBO
+TBO_AIR_CLIENT_ID=<provided by TBO>
+TBO_AIR_USERNAME=<provided by TBO>
+TBO_AIR_PASSWORD=<provided by TBO>
 
-TBO_HOTEL_BASE_URL=http://api.tbotechnology.in/TBOHolidays_HotelAPI
-TBO_HOTEL_USERNAME=hackathontest
-TBO_HOTEL_PASSWORD=Hac@98147521
+# TBO Hotel API — credentials provided by TBO
+TBO_HOTEL_BASE_URL=<provided by TBO>
+TBO_HOTEL_USERNAME=<provided by TBO>
+TBO_HOTEL_PASSWORD=<provided by TBO>
 
+# Third-party APIs
 GROQ_API_KEY=your_groq_key
 RAPIDAPI_KEY=your_rapidapi_key
 OPENWEATHER_API_KEY=your_openweather_key
+AVIATIONSTACK_API_KEY=your_aviationstack_key
+
+# Supabase  https://supabase.com
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+
+# Auth (any random 32+ char string)
+JWT_SECRET=your_jwt_secret
+JWT_REFRESH_SECRET=your_jwt_refresh_secret
 ```
+
+### Supabase Table Setup
+
+Run [`supabase/migrations/001_flight_analyses.sql`](supabase/migrations/001_flight_analyses.sql) in your [Supabase SQL Editor](https://supabase.com/dashboard/project/_/sql/new) to create the `flight_analyses` table. The app works without it and falls back to in-memory storage.
 
 ---
 
