@@ -20,19 +20,40 @@ const TIMEOUT = 8_000
 
 // IATA → ICAO mapping for delay endpoint (requires ICAO)
 const IATA_TO_ICAO: Record<string, string> = {
+  // Middle East
   DXB: 'OMDB', AUH: 'OMAA', DOH: 'OTBD', AMM: 'OJAI', BEY: 'OLBA',
+  RUH: 'OERK', JED: 'OEJN', MCT: 'OOMS', KWI: 'OKBK', BAH: 'OBBI',
+  // India
   DEL: 'VIDP', BOM: 'VABB', BLR: 'VOBL', PNQ: 'VAPO', MAA: 'VOMM',
   HYD: 'VOHS', CCU: 'VECC', AMD: 'VAAH', GOI: 'VOGO', COK: 'VOCI',
+  JAI: 'VIJP', LKO: 'VILK', IXC: 'VICG', TRV: 'VOTV', CCJ: 'VOCL',
+  // South Asia
+  DAC: 'VGHS', KHI: 'OPKC', LHE: 'OPLA', ISB: 'OPIS',
+  CMB: 'VCBI', KTM: 'VNKT', MLE: 'VRMM',
+  // Europe
   LHR: 'EGLL', LGW: 'EGKK', MAN: 'EGCC', CDG: 'LFPG', AMS: 'EHAM',
   FRA: 'EDDF', MUC: 'EDDM', BCN: 'LEBL', MAD: 'LEMD', FCO: 'LIRF',
   ZRH: 'LSZH', VIE: 'LOWW', BRU: 'EBBR', CPH: 'EKCH', ARN: 'ESSA',
+  OSL: 'ENGM', HEL: 'EFHK', ATH: 'LGAV', IST: 'LTFM', LIS: 'LPPT',
+  DUB: 'EIDW', WAW: 'EPWA', PRG: 'LKPR', BUD: 'LHBP',
+  // North America
   JFK: 'KJFK', LAX: 'KLAX', ORD: 'KORD', ATL: 'KATL', DFW: 'KDFW',
   DEN: 'KDEN', SFO: 'KSFO', MIA: 'KMIA', SEA: 'KSEA', BOS: 'KBOS',
+  EWR: 'KEWR', IAD: 'KIAD', IAH: 'KIAH', LAS: 'KLAS', MCO: 'KMCO',
   YYZ: 'CYYZ', YVR: 'CYVR', YUL: 'CYUL',
-  SIN: 'WSSS', HKG: 'VHHH', NRT: 'RJAA', HND: 'RJTT', PEK: 'ZBAA',
-  PVG: 'ZSPD', ICN: 'RKSI', KUL: 'WMKK', BKK: 'VTBS', SYD: 'YSSY',
-  MEL: 'YMML', AKL: 'NZAA',
-  JNB: 'FAOR', CAI: 'HECA', NBO: 'HKJK', ADD: 'HAAB', LOS: 'DNMM',
+  // Asia-Pacific
+  SIN: 'WSSS', HKG: 'VHHH', NRT: 'RJAA', HND: 'RJTT', KIX: 'RJBB',
+  PEK: 'ZBAA', PKX: 'ZBAD', PVG: 'ZSPD', CAN: 'ZGGG', TPE: 'RCTP',
+  ICN: 'RKSI', KUL: 'WMKK', BKK: 'VTBS', DMK: 'VTBD',
+  CGK: 'WIII', DPS: 'WADD', MNL: 'RPLL',
+  SGN: 'VVTS', HAN: 'VVNB',
+  SYD: 'YSSY', MEL: 'YMML', BNE: 'YBBN', PER: 'YPPH', AKL: 'NZAA',
+  // Africa
+  JNB: 'FAOR', CPT: 'FACT', CAI: 'HECA', NBO: 'HKJK', ADD: 'HAAB',
+  LOS: 'DNMM', CMN: 'GMMN', DSS: 'GOBD', DAR: 'HTDA',
+  // South America
+  GRU: 'SBGR', GIG: 'SBGL', EZE: 'SAEZ', SCL: 'SCEL',
+  BOG: 'SKBO', LIM: 'SPIM',
 }
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -158,13 +179,24 @@ function apiHeaders() {
   }
 }
 
+// ─── Simple in-process cache (prevents 429 on repeated calls) ────────────────
+// Keyed by path, value = { data, expiresAt }
+const _cache = new Map<string, { data: unknown; expiresAt: number }>()
+const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+
 async function apiFetch(path: string): Promise<unknown> {
+  const now = Date.now()
+  const cached = _cache.get(path)
+  if (cached && cached.expiresAt > now) return cached.data
+
   const res = await fetch(`${BASE}${path}`, {
     headers: apiHeaders(),
     signal: AbortSignal.timeout(TIMEOUT),
   })
   if (!res.ok) throw new Error(`AeroDataBox ${path} → HTTP ${res.status}`)
-  return res.json()
+  const data = await res.json()
+  _cache.set(path, { data, expiresAt: now + CACHE_TTL_MS })
+  return data
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
