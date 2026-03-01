@@ -114,7 +114,7 @@ const IATA_TO_CITY: Record<string, CityConfig> = {
   COK: { tboCityCode: '101204', country: 'IN' },  // Kochi
   // Europe
   LHR: { tboCityCode: '126632', country: 'GB' },  // London
-  CDG: { tboCityCode: '131761', country: 'FR' },  // Paris (FR city code)
+  CDG: { tboCityCode: '131408', country: 'FR' },  // Paris
   // North America
   JFK: { tboCityCode: '161033', country: 'US' },  // New York JFK
   LAX: { tboCityCode: '125908', country: 'US' },  // Los Angeles
@@ -216,6 +216,76 @@ const FALLBACK_HOTELS: Record<string, Array<{ name: string; rating: number; pric
     { name: 'Mandarin Oriental Bangkok',   rating: 5, price: 32000, area: 'Riverside',        amenities: 'Riverside location, Pool, Spa, Historic wing' },
     { name: 'Centara Grand at CentralWorld', rating: 5, price: 14000, area: 'Ratchaprasong', amenities: 'Rooftop bar, Pool, Connected to shopping mall' },
     { name: 'Ibis Bangkok Silom',          rating: 3, price: 4500,  area: 'Silom',            amenities: 'BTS access, Restaurant, Budget-friendly' },
+  ],
+  DOH: [
+    { name: 'Mandarin Oriental Doha',      rating: 5, price: 30000, area: 'West Bay',         amenities: 'Private beach, Pool, Spa, Bay views' },
+    { name: 'W Doha Hotel & Residences',   rating: 5, price: 22000, area: 'West Bay',         amenities: 'Pool, Spa, Infinity pool, Nightclub' },
+    { name: 'Ibis Doha',                   rating: 3, price: 5500,  area: 'Old Airport Road', amenities: 'Free Wi-Fi, Restaurant, Budget option' },
+  ],
+  BLR: [
+    { name: 'The Leela Palace Bengaluru',  rating: 5, price: 18000, area: 'Old Airport Road', amenities: 'Pool, Spa, Multiple restaurants, Gym' },
+    { name: 'ITC Gardenia',                rating: 5, price: 16000, area: 'Residency Road',   amenities: 'Pool, Spa, Fine dining, Business centre' },
+    { name: 'Taj Vivanta MG Road',         rating: 5, price: 14000, area: 'MG Road',          amenities: 'Pool, Spa, Rooftop bar, Great city views' },
+    { name: 'Ibis Bengaluru City Centre',  rating: 3, price: 4000,  area: 'City Centre',      amenities: 'Free Wi-Fi, Restaurant, Near MG Road' },
+  ],
+  HYD: [
+    { name: 'ITC Kohenur',                 rating: 5, price: 16000, area: 'Madhapur, HITEC City', amenities: 'Pool, Spa, Multiple restaurants, Business hotel' },
+    { name: 'Taj Krishna Hyderabad',       rating: 5, price: 14000, area: 'Banjara Hills',    amenities: 'Pool, Spa, Heritage, Multiple dining' },
+    { name: 'Novotel Hyderabad Airport',   rating: 4, price: 7000,  area: 'Shamshabad Airport', amenities: 'Pool, Gym, Restaurant, Airport connection' },
+  ],
+  MAA: [
+    { name: 'ITC Grand Chola Chennai',     rating: 5, price: 18000, area: 'Mount Road',       amenities: 'Pool, Spa, Multiple restaurants, Gym' },
+    { name: 'The Westin Chennai Velachery',rating: 4, price: 10000, area: 'Velachery',         amenities: 'Pool, Gym, Spa, Near IT corridor' },
+    { name: 'Ibis Chennai City Centre',    rating: 3, price: 3800,  area: 'Perungudi',         amenities: 'Free Wi-Fi, Restaurant, Near OMR' },
+  ],
+  CCU: [
+    { name: 'ITC Royal Bengal',            rating: 5, price: 16000, area: 'Park Street',       amenities: 'Pool, Spa, Multiple restaurants, Business centre' },
+    { name: 'Taj Bengal Kolkata',          rating: 5, price: 14000, area: 'Alipore',           amenities: 'Pool, Spa, Heritage, Multiple dining options' },
+    { name: 'Ibis Kolkata Rajarhat',       rating: 3, price: 3500,  area: 'New Town Rajarhat', amenities: 'Free Wi-Fi, Restaurant, Near airport' },
+  ],
+  GOI: [
+    { name: 'Taj Exotica Resort & Spa',    rating: 5, price: 28000, area: 'Benaulim Beach',   amenities: 'Beachfront, Pool, Spa, Multiple restaurants' },
+    { name: 'Park Hyatt Goa Resort & Spa', rating: 5, price: 22000, area: 'Arossim Beach',    amenities: 'Beachfront, Pool, Spa, Golf nearby' },
+    { name: 'Novotel Goa Dona Sylvia',     rating: 4, price: 9000,  area: 'Cavelossim Beach', amenities: 'Beachfront, Pool, Multiple restaurants' },
+    { name: 'Ibis Styles Goa Calangute',   rating: 3, price: 5000,  area: 'Calangute Beach',  amenities: 'Near beach, Pool, Restaurant, Free Wi-Fi' },
+  ],
+  COK: [
+    { name: 'Grand Hyatt Kochi Bolgatty',  rating: 5, price: 16000, area: 'Bolgatty Island',  amenities: 'Waterfront, Pool, Spa, Multiple restaurants' },
+    { name: 'Vivanta Kochi',               rating: 5, price: 12000, area: 'Ernakulam',         amenities: 'Pool, Spa, Waterfront, Multiple dining' },
+    { name: 'Novotel Kochi Infopark',      rating: 4, price: 6500,  area: 'Infopark',          amenities: 'Pool, Gym, Restaurant, Near IT park' },
+  ],
+  CDG: [
+    { name: 'Hotel Plaza Athénée',         rating: 5, price: 62000, area: 'Avenue Montaigne, Paris 8th', amenities: 'Michelin restaurant, Spa, Art Deco decor' },
+    { name: 'Le Meurice',                  rating: 5, price: 55000, area: 'Rue de Rivoli, Paris 1st',    amenities: 'Palace hotel, Spa, Dali-decorated bar' },
+    { name: 'Novotel Paris CDG Airport',   rating: 4, price: 14000, area: 'CDG Terminal 2',   amenities: 'Connected to terminal, Pool, Gym, Restaurant' },
+    { name: 'Ibis Paris CDG Airport',      rating: 3, price: 7500,  area: 'Near CDG Airport', amenities: 'Free shuttle, Restaurant, Budget-friendly' },
+  ],
+  LAX: [
+    { name: 'The Beverly Hills Hotel',     rating: 5, price: 70000, area: 'Beverly Hills',    amenities: 'Iconic hotel, Pool, Spa, Pink Palace landmark' },
+    { name: 'Shutters on the Beach',       rating: 5, price: 48000, area: 'Santa Monica Beach', amenities: 'Beachfront, Pool, Spa, Ocean views' },
+    { name: 'Westin Los Angeles Airport',  rating: 4, price: 16000, area: 'LAX Airport Area', amenities: 'Pool, Gym, Restaurant, Free shuttle' },
+    { name: 'Hampton Inn LAX',             rating: 3, price: 9000,  area: 'Near LAX',         amenities: 'Free airport shuttle, Breakfast, Free Wi-Fi' },
+  ],
+  MIA: [
+    { name: 'Faena Hotel Miami Beach',     rating: 5, price: 52000, area: 'Miami Beach',      amenities: 'Beachfront, Pool, Spa, Theater, Art collection' },
+    { name: 'Mandarin Oriental Miami',     rating: 5, price: 38000, area: 'Brickell Key',     amenities: 'Bayfront, Pool, Spa, Business centre' },
+    { name: 'Novotel Miami Brickell',      rating: 4, price: 14000, area: 'Brickell',         amenities: 'Pool, Gym, Restaurant, Near metro' },
+    { name: 'Hampton Inn Miami Airport',   rating: 3, price: 8500,  area: 'Miami Airport',    amenities: 'Free shuttle, Breakfast, Free Wi-Fi' },
+  ],
+  ORD: [
+    { name: 'Loews Chicago Hotel',         rating: 5, price: 28000, area: 'Streeterville',    amenities: 'Pool, Spa, Rooftop bar, Lake Michigan views' },
+    { name: 'Hilton Chicago O Hare Airport', rating: 4, price: 16000, area: "O'Hare Terminal", amenities: 'Connected to terminal, Pool, Multiple restaurants' },
+    { name: 'Comfort Inn O Hare',          rating: 3, price: 8000,  area: "Near O'Hare",      amenities: 'Free shuttle, Breakfast, Free Wi-Fi' },
+  ],
+  KUL: [
+    { name: 'Mandarin Oriental Kuala Lumpur', rating: 5, price: 22000, area: 'KLCC',          amenities: 'Pool, Spa, Petronas Twin Towers views' },
+    { name: 'The Ritz-Carlton Kuala Lumpur', rating: 5, price: 28000, area: 'Jalan Imbi',    amenities: 'Pool, Spa, Multiple restaurants, Butler service' },
+    { name: 'Ibis Kuala Lumpur City Centre', rating: 3, price: 4500, area: 'Bukit Bintang',  amenities: 'Free Wi-Fi, Restaurant, Near shopping malls' },
+  ],
+  HKG: [
+    { name: 'The Peninsula Hong Kong',     rating: 5, price: 58000, area: 'Tsim Sha Tsui',   amenities: 'Historic hotel, Pool, Spa, Harbour views' },
+    { name: 'Four Seasons Hong Kong',      rating: 5, price: 48000, area: 'Central',          amenities: 'Two pools, Spa, Michelin restaurants, Harbour views' },
+    { name: 'Ibis Hong Kong Central & Sheung Wan', rating: 3, price: 9000, area: 'Sheung Wan', amenities: 'Free Wi-Fi, Restaurant, Near MTR' },
   ],
 }
 
