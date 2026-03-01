@@ -18,7 +18,7 @@
 FlightRiskRadar is a full-stack flight intelligence platform built for the **TBO Hackathon 2026**. It combines real-time flight search via the **TBO Air API**, live flight tracking via **AeroDataBox**, multi-source risk scoring, and an **AI travel assistant** (text + voice) — all in a single Next.js 15 App Router application.
 
 **Core Innovation:**
-Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** a 0–100 risk score (delay likelihood, weather, airline performance, route reliability) and lets you ask an AI assistant about any flight by voice or chat in real time.
+Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** a 0–100 risk score aggregated from seven live data sources — delay history, weather, airline performance, route congestion, FAA ground advisories, government travel warnings, and GPS interference — explained in plain English by Groq AI.
 
 ---
 
@@ -28,7 +28,7 @@ Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** 
 
 | Journey Phase | Pain Point | FlightRiskRadar Solution |
 |---|---|---|
-| **Before booking** | *Will my flight be delayed?* | Risk score (0–100) from 4 live data sources per flight |
+| **Before booking** | *Will my flight be delayed?* | Risk score (0–100) from 7 live data sources per flight |
 | **Choosing a date** | *Which day is cheapest?* | Price Calendar — cheapest fare per day for a month via TBO Calendar Fare |
 | **During search** | *What airline operates EK203?* | Auto-fill origin/destination from flight number lookup |
 | **Live travel** | *Where is my flight right now?* | Live map with real GPS or schedule-interpolated position |
@@ -58,15 +58,17 @@ The flagship feature. Two search modes — no manual origin/destination required
 - "Deep Analysis" on any row runs the full risk engine for that exact flight
 - Popular route presets: Delhi↔Dubai, London→Delhi, Delhi→Mumbai
 
-**Shared risk engine (both tabs):**
-- **0–100 risk score** combining AeroDataBox historical delay rate, OpenWeather forecast, airline performance, route congestion
-- 9-factor breakdown with impact bars (core + enhanced categories)
+**Shared risk engine (both tabs) — 7 live sources:**
+- **0–100 risk score** from weighted historical delays + live weather + airline performance + route congestion
+- **FAA NASSTATUS** — active US ground stops / ground delay programs (no API key)
+- **US State Dept Travel Advisories** — Level 1–4 advisory for destination country (no API key)
+- **gpsjam.org GPS Interference** — GNSS anomaly grid for origin and destination regions (no API key)
+- 11-factor breakdown with impact bars (core + supplementary categories)
 - Groq Llama 3.3 70B AI narrative summary + recommendation
-- Supplementary stats: refund risk, layover risk, fatigue score, red-eye penalty
 - Live congestion multiplier from AeroDataBox airport delay index
 - Insurance recommendation (recommended / optional) with reason
 - Trip Confidence Score, What-If Simulator, Explainable AI panel, Drift Indicator, Confidence Timeline, Recovery Panel, Arrival Readiness
-- Data attribution: `Live · AeroDataBox + OpenWeather + Groq AI`
+- Data attribution: `Live · AeroDataBox + OpenWeather + FAA + State Dept + GPSJam + Groq AI`
 
 ### 2. Price Calendar (`/api/tbo-calendar`)
 - Returns cheapest available fare per day for any route + month
@@ -140,7 +142,7 @@ The flagship feature. Two search modes — no manual origin/destination required
 │  ├── /tbo-farequote     — confirm fare before booking          │
 │  ├── /tbo-calendar      — cheapest fare per day (month)        │
 │  ├── /live-tracking     — real-time position                   │
-│  ├── /flight-analysis   — deep per-flight risk                 │
+│  ├── /flight-analysis   — deep per-flight risk (7 sources)     │
 │  ├── /lookup-flight     — callsign → origin/dest auto-fill     │
 │  ├── /chat              — Groq AI (text)                       │
 │  ├── /voice-chat        — Groq AI (voice-optimised)            │
@@ -171,10 +173,23 @@ The flagship feature. Two search modes — no manual origin/destination required
 
 ```
 Risk Score (0–100) =
+
+Core (weighted base):
   Historical Delay Rate   × 40%   (AeroDataBox airport departure stats)
-+ Weather Risk Score      × 30%   (OpenWeather forecast → 0–100)
-+ Route Reliability Score × 20%   (AeroDataBox delay index normalised)
-+ Airline Performance     × 10%   (AeroDataBox on-time rate)
+  Weather Risk Score      × 30%   (OpenWeather forecast → 0–100)
+  Route Reliability Score × 20%   (AeroDataBox delay index normalised)
+  Airline Performance     × 10%   (AeroDataBox on-time rate)
+
+Supplementary (15% combined, averaged across 7 factors):
+  Refundability Risk              (full=0 / partial=35 / none=75)
+  Layover Risk                    (direct=0, tight <60 min → 85)
+  Fatigue Score                   (long-haul penalty, caps at 80)
+  Red-Eye Penalty                 (overnight flight → +20)
+  FAA Ground Advisory             (clear=0, ground delay=30–70, ground stop=90)
+  US Travel Advisory              (L1=0, L2=25, L3=60, L4 Do-Not-Travel=90)
+  GPS Interference                (none=0, low=15, medium=40, high=75)
+
+× Congestion Multiplier           (1.0 – 1.3, from AeroDataBox aircraft count)
 ```
 
 ---
@@ -201,11 +216,14 @@ Risk Score (0–100) =
 | Password | `Hackathon@123` |
 
 ### Other APIs
-| Service | Purpose | Free Tier |
-|---|---|---|
-| **AeroDataBox** (RapidAPI) | Live positions, delays, flight lookup | 500 req/month |
-| **OpenWeather** | 5-day weather forecast | 1,000 req/day |
-| **Groq** | Llama 3.3 70B inference | 14,400 req/day |
+| Service | Purpose | Auth | Free Tier |
+|---|---|---|---|
+| **AeroDataBox** (RapidAPI) | Live positions, delays, flight lookup | `RAPIDAPI_KEY` | 500 req/month |
+| **OpenWeather** | 5-day weather forecast | `OPENWEATHER_API_KEY` | 1,000 req/day |
+| **Groq** | Llama 3.3 70B inference | `GROQ_API_KEY` | 14,400 req/day |
+| **FAA NASSTATUS** | US airport ground stops / delays | None | Unlimited |
+| **US State Dept RSS** | Travel advisory levels by country | None | Unlimited |
+| **gpsjam.org** | GPS/GNSS interference hex grid | None | Unlimited |
 
 ---
 
@@ -237,10 +255,13 @@ FlightRiskRadar/
 │   ├── tboHotel.ts               # TBO Hotel client
 │   ├── flightTrackingProvider.ts # AeroDataBox position, enrichment, 60+ airport coords
 │   ├── aerodatabox.ts            # Delays, lookup, route stats
-│   ├── riskEngine.ts             # Weighted risk calculation
-│   ├── weatherService.ts         # OpenWeather integration
+│   ├── openweather.ts            # OpenWeather forecast + risk scoring
+│   ├── faaStatus.ts              # FAA NASSTATUS ground stops & delays (no key)
+│   ├── travelAdvisory.ts         # US State Dept RSS advisory levels (no key)
+│   ├── gpsJam.ts                 # gpsjam.org GPS interference grid (no key)
+│   ├── riskEngine.ts             # Weighted risk calculation (11 factors)
 │   ├── groq.ts                   # Groq client config
-│   └── groqChat.ts               # Chat helpers + system prompts
+│   └── airports.ts               # IATA lookup + country mapping
 ├── components/
 │   ├── chat/DashboardChat.tsx
 │   ├── voice/VoiceCompanion.tsx   # Floating voice FAB
@@ -329,7 +350,21 @@ Authenticate → Search → [FareRule] → FareQuote → [SSR] → Ticket (LCC) 
 
 ---
 
-## 🎙️ Voice Companion
+## � Zero-Key Intelligence Sources
+
+Three free public APIs contribute to the risk score with no API key required:
+
+| Source | Endpoint | Updates | What it provides |
+|---|---|---|---|
+| **FAA NASSTATUS** | `nasstatus.faa.gov/api/airport-status-information` | Real-time | Ground stops, ground delay programs for all major US airports |
+| **US State Dept** | `travel.state.gov/…/travelrss.xml` | Daily | Level 1–4 travel advisories per country |
+| **gpsjam.org** | `gpsjam.org/api/hexmap` | Daily | GPS/GNSS interference percentage per H3 hex cell from ADS-B data |
+
+All three are fetched in parallel alongside AeroDataBox/OpenWeather and degrade gracefully (score defaults to 0) if the endpoint is unreachable.
+
+---
+
+## �🎙️ Voice Companion
 
 Tap the mic FAB (bottom-right) on any dashboard page:
 
