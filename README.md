@@ -1,439 +1,333 @@
 # FlightRiskRadar ✈️🛡️
 
-**The "Waze for Air Travel" - Predictive Flight Risk Analysis with Instant Recovery**
+**The "Waze for Air Travel" — Predictive Flight Risk Intelligence with Real-Time Tracking & AI Assistant**
 
-> *Transforming flight booking uncertainty into confident decisions with AI-powered risk analysis*
+> *Know the risk before you book. Track your flight live. Get instant AI help — by voice or chat.*
 
-[![TBO Hackathon 2025](https://img.shields.io/badge/TBO%20Hackathon-2025-blue)](https://tbo.com)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110-green)](https://fastapi.tiangolo.com)
-[![Groq AI](https://img.shields.io/badge/Groq-Llama%203.1-purple)](https://groq.com)
-[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev)
-[![OpenSky Network](https://img.shields.io/badge/OpenSky-Historical%20Data-orange)](https://opensky-network.org)
-
----
-
-## 🎯 Quick Summary
-
-**FlightRiskRadar** is an AI-powered flight intelligence platform that analyzes real-time flights from TBO Air API and provides risk assessments with instant hotel recovery options when disruptions are likely.
-
-**Core Innovation:**  
-Traditional flight apps show you flights. FlightRiskRadar shows you flights **plus** their risk level (0-100 score) based on historical data, weather forecasts, and AI analysis—**with automatic hotel backup options** when risk is high.
-
-**Tech Stack (Simplified for 2-day build):**  
-Next.js 16 + React 19 | FastAPI Backend (Python) | TBO Air & Hotel APIs | OpenSky Network (Free historical data) | OpenWeather API | Groq AI (Llama 3.1)
-
-**Timeline:** 2-day hackathon build (Feb 26-28, 2026)
+[![TBO Hackathon 2026](https://img.shields.io/badge/TBO%20Hackathon-2026-blue)](#)
+[![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org)
+[![Groq AI](https://img.shields.io/badge/Groq-Llama%203.3%2070B-purple)](https://groq.com)
+[![TBO Air API](https://img.shields.io/badge/TBO%20Air%20API-v10-orange)](#)
+[![AeroDataBox](https://img.shields.io/badge/AeroDataBox-RapidAPI-yellow)](#)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
 ---
 
-## 🏆 TBO Hackathon Problem Statement Alignment
+## 🎯 What Is FlightRiskRadar?
 
-### **Primary Track: End Traveler-Focused Experience**
+FlightRiskRadar is a full-stack flight intelligence platform built for the **TBO Hackathon 2026**. It combines real-time flight search via the **TBO Air API**, live flight tracking via **AeroDataBox**, multi-source risk scoring, and an **AI travel assistant** (text + voice) — all in a single Next.js 15 App Router application.
 
-**Problem Statement Goal:**  
-*"Enhance the end-to-end traveler experience... provide meaningful support before, during, and at the destination... reduce uncertainty, lack of guidance, and limited real-time assistance... making travel more confident, enjoyable, and stress-free."*
-
-### How FlightRiskRadar Solves This:
-
-| **Journey Phase** | **Traveler Pain Point** | **Our Solution** | **TBO Integration** |
-|-------------------|------------------------|-----------------|---------------------|
-| **Before Booking** | *"Will my flight be delayed? Should I book insurance?"* | **Risk Intelligence**: Analyzes historical delay patterns, weather forecasts, and route reliability to score flights 0-100 | **TBO Air API**: Real-time flight search with live pricing and availability |
-| **During Travel** | *"My connection is delayed—I'm stranded!"* | **Proactive Recovery**: Automatically suggests backup accommodation when flight risk score exceeds 70% | **TBO Hotel API**: Instant hotel search near airports with refundable options |
-| **At Destination** | *"Flight canceled—where do I sleep?"* | **One-Click Booking**: Direct integration to TBO's hotel inventory with transparent pricing | **TBO Hotel API**: Search with proximity filtering and amenities |
-
-### Key Differentiators Addressing the PS:
-
-✅ **Reduces Uncertainty**: AI-powered risk scores with natural language explanations  
-✅ **Meaningful Support**: Actionable recovery options via TBO's global inventory  
-✅ **Traveler-Centric**: Simple search interface with clear risk visualization  
-✅ **Confidence Building**: Historical data (OpenSky Network 2016-present) + weather intelligence  
-✅ **Fast Integration**: TBO Air API provides 270+ flights per route search (tested DXB→DEL)
+**Core Innovation:**
+Most flight apps show you schedules. FlightRiskRadar shows you flights **plus** a 0–100 risk score (delay likelihood, weather, airline performance, route reliability) and lets you ask an AI assistant about any flight by voice or chat in real time.
 
 ---
 
-## 📖 The Solution
+## 🏆 Hackathon Alignment
 
-### The Problem: Air Travel Information Gap
+**Track:** End Traveler-Focused Experience
 
-Travelers face **incomplete information**:
-- Flight apps show schedules but hide delay risks
-- No unified platform connects risk prediction with recovery options
-- By the time delays are announced, hotel inventory is limited
-
-**Result:** Travelers book flights without understanding risk levels, leading to stress and expensive last-minute accommodations.
-
-### Our Solution: Three Core Features
-
-#### 1. **Real-Time Flight Search** (TBO Air API)
-- Search 270+ flights per route using TBO's Air API
-- Live pricing and availability
-- Support for all major routes and airlines
-
-**Example:** DXB (Dubai) → DEL (Delhi)
-```
-✓ 270 flights found
-✓ SpiceJet: INR 7,159, 195 minutes
-✓ Refundable options available
-✓ Response time: ~30 seconds
-```
-
-#### 2. **Intelligent Risk Scoring** (Multi-Source Analysis)
-Analyzes each flight across multiple dimensions:
-
-- **Historical Delays** (40% weight): OpenSky Network data (2016-present)
-- **Weather Conditions** (30% weight): OpenWeather 5-day forecasts
-- **Route Reliability** (20% weight): Flight frequency and patterns  
-- **Airline Performance** (10% weight): On-time statistics
-
-**Output:** 0-100 risk score with AI-generated explanation
-```
-Risk Score: 65/100 (Medium Risk)
-
-Key Factors:
-• Historical delays on this route: 30% of flights delayed >15min
-• Weather forecast: Clear skies expected
-• Route traffic: High volume route with good reliability
-• Airline: Moderate on-time performance
-
-Recommendation: Consider allowing extra connection time
-```
-
-#### 3. **Automatic Hotel Recovery** (TBO Hotel API)
-When risk score ≥ 70%, automatically shows backup accommodation:
-
-```
-⚠️ High Risk Detected (85/100)
-
-Recommended Backup Hotels:
-
-🏨 Dubai Airport Hotel
-   📍 2km from terminal | Shuttle available
-   💵 AED 450/night (Refundable)
-   ⭐ 4.5/5 | Free WiFi, Restaurant
-   [Book Safety Net]
-
-🏨 Holiday Inn Express
-   📍 5km from airport | Free shuttle
-   💵 AED 380/night (Refundable)  
-   ⭐ 4.2/5 | Breakfast included
-   [Book Safety Net]
-```
+| Journey Phase | Pain Point | FlightRiskRadar Solution |
+|---|---|---|
+| **Before booking** | *Will my flight be delayed?* | Risk score (0–100) from 4 live data sources per flight |
+| **Choosing a date** | *Which day is cheapest?* | Price Calendar — cheapest fare per day for a month via TBO Calendar Fare |
+| **During search** | *What airline operates EK203?* | Auto-fill origin/destination from flight number lookup |
+| **Live travel** | *Where is my flight right now?* | Live map with real GPS or schedule-interpolated position |
+| **Anytime** | *I need quick answers* | Voice Companion + AI Chat — hands-free, natural-language answers |
+| **Disruption** | *My flight is high risk* | Hotel recovery suggestions via TBO Hotel API |
 
 ---
 
-## 🏗️ Technical Architecture (Simplified for 2-Day Build)
+## 🚀 Features
 
-### System Overview
+### 1. Flight Search + Risk Analysis (`/flight-intelligence`)
+- Search live flights origin → destination → date via **TBO Air API** (UAT)
+- Each result gets a **0–100 risk score** combining:
+  - **Historical delay rate** (AeroDataBox airport delay statistics)
+  - **Weather risk** (OpenWeather 5-day forecast, 0–100 converted score)
+  - **Route frequency score** (derived from airport delay index)
+  - **Airline performance** (on-time rate from AeroDataBox)
+- Auto-fill origin & destination from flight number via `/api/lookup-flight`
+- Risk badge: 🟢 Low / 🟡 Moderate / 🔴 High
+
+### 2. Price Calendar (`/api/tbo-calendar`)
+- Returns cheapest available fare per day for any route + month
+- Batched parallel TBO searches (5 dates at a time)
+- Highlights the single cheapest date in the month
+- Endpoint: `GET /api/tbo-calendar?origin=DEL&destination=DXB&year=2026&month=3`
+
+### 3. Fare Quote + Confirmation (`/api/tbo-farequote`)
+- Confirms exact price for a selected flight before booking
+- Returns price-change flag, refundability, mini fare rules (cancellation/reissue charges & windows)
+- Endpoint: `POST /api/tbo-farequote` `{ traceId, resultIndex }`
+
+### 4. Live Flight Tracking (`/live-intelligence`)
+- Real-time flight position via **AeroDataBox** with `?withLocation=true`
+- 4-tier position strategy:
+  1. **Live GPS** — from AeroDataBox when aircraft is airborne
+  2. **Schedule-interpolated** — great-circle position derived from scheduled dep/arr times
+  3. **On ground at origin** — when departed or cancelled
+  4. **Landed at destination** — when flight has arrived
+- Displays airline name, scheduled / actual departure, scheduled arrival
+- Source badge: `Live · AeroDataBox` vs `Simulated`
+- Auto-refresh every 20 seconds
+- Interactive Leaflet map with aircraft position marker and route line
+
+### 5. AI Chat Assistant (`/ai-chat` + dashboard chat)
+- Powered by **Groq Llama 3.3 70B** via `/api/chat`
+- Full flight context awareness: origin, destination, flight number, risk scores
+- Markdown-rendered responses
+- Available on every dashboard page via the search bar
+
+### 6. Voice Companion (global floating FAB)
+- Hands-free AI travel assistant on all dashboard pages
+- Web Speech API in/out — zero cost, no third-party service
+- States: idle → listening (pulsing red) → processing (amber spinner) → speaking (emerald)
+- Last 8 messages sent as context to `/api/voice-chat`
+- Voice-optimised system prompt (2–4 short sentences, no markdown for TTS)
+
+### 7. Destination Intelligence (`/destination-intelligence`)
+- Country-level travel intelligence: visa requirements, safety index, best travel months
+- Currency exchange rates, local tips, weather patterns
+- AI-generated destination summaries
+
+### 8. Saved Trips (`/saved-trips`)
+- Save and manage upcoming & past trips
+- Per-trip risk overview with alert count
+
+### 9. Emergency Support (`/emergency`)
+- Quick-access emergency contacts and travel disruption guidance
+- AI-powered live support chat
+
+---
+
+## 🏗️ Architecture
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                     FRONTEND                                 │
-│  Next.js 16 + React 19 + TypeScript + Tailwind CSS          │
-│  • Flight search form (origin, destination, date)            │
-│  • Risk visualization with color-coded scores                │
-│  • Hotel recovery panel (shown when risk > 70%)             │
-│  • Responsive design (mobile + desktop)                      │
-└──────────────────────────────────────────────────────────────┘
-                            ▼ HTTP REST API
-┌──────────────────────────────────────────────────────────────┐
-│                     BACKEND (FastAPI)                        │
-│  Python 3.11 + FastAPI + Pydantic validation                │
-│                                                              │
-│  Endpoints:                                                  │
-│  • GET  /health          - Health check                      │
-│  • POST /search          - Flight search with risk analysis  │
-│                                                              │
-│  Response Schema:                                            │
-│  {                                                           │
-│    "flights": [                                              │
-│      {                                                       │
-│        "airline", "flight_number", "price",                  │
-│        "departure_time", "arrival_time",                     │
-│        "risk_score": 0-100,                                  │
-│        "risk_level": "low|medium|high",                      │
-│        "risk_explanation": "AI-generated summary"            │
-│      }                                                       │
-│    ],                                                        │
-│    "hotel_recovery": [ ... ] ← If risk > 70%               │
-│  }                                                           │
-└──────────────────────────────────────────────────────────────┘
-                            ▼ API Calls
-┌──────────────────────────────────────────────────────────────┐
-│                   DATA SOURCES & APIs                        │
-│                                                              │
-│  ┌─────────────────┐  ┌─────────────────┐                  │
-│  │ TBO Air API     │  │ TBO Hotel API   │                  │
-│  │ • Auth + Search │  │ • City + Search │                  │
-│  │ • 270+ flights  │  │ • 2,845 hotels  │                  │
-│  │ • 30-60s resp   │  │ • 5-10s resp    │                  │
-│  └─────────────────┘  └─────────────────┘                  │
-│                                                              │
-│  ┌─────────────────┐  ┌─────────────────┐                  │
-│  │ OpenSky Network │  │ OpenWeather API │                  │
-│  │ • Historical    │  │ • 5-day forecast│                  │
-│  │ • FREE (Trino)  │  │ • 1000 free/day │                  │
-│  │ • 2016-present  │  │ • <1s response  │                  │
-│  └─────────────────┘  └─────────────────┘                  │
-│                                                              │
-│  ┌─────────────────┐                                        │
-│  │ Groq AI (Llama) │                                        │
-│  │ • Risk summaries│                                        │
-│  │ • 14,400 req/day│                                        │
-│  │ • <1s response  │                                        │
-│  └─────────────────┘                                        │
-└──────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│                    Next.js 15 App Router                       │
+│           TypeScript · Tailwind CSS · React 19                 │
+│                                                                │
+│  Pages (app/(dashboard)/*)                                     │
+│  ├── /dashboard            — stats + recent flights            │
+│  ├── /flight-intelligence  — search + risk per flight          │
+│  ├── /live-intelligence    — real-time map + telemetry         │
+│  ├── /destination-intelligence                                 │
+│  ├── /saved-trips                                              │
+│  ├── /ai-chat                                                  │
+│  └── /emergency                                                │
+│                                                                │
+│  API Routes (app/api/*)                                        │
+│  ├── /tbo-search        — flight search + AeroDataBox risk     │
+│  ├── /tbo-farequote     — confirm fare before booking          │
+│  ├── /tbo-calendar      — cheapest fare per day (month)        │
+│  ├── /live-tracking     — real-time position                   │
+│  ├── /flight-analysis   — deep per-flight risk                 │
+│  ├── /lookup-flight     — callsign → origin/dest auto-fill     │
+│  ├── /chat              — Groq AI (text)                       │
+│  ├── /voice-chat        — Groq AI (voice-optimised)            │
+│  └── /user/stats|recent-flights                                │
+└────────────────────────────────────────────────────────────────┘
+                              │
+           ┌──────────────────┼──────────────────┐
+           ▼                  ▼                  ▼
+┌─────────────────┐  ┌─────────────────┐  ┌──────────────────┐
+│  TBO Air API    │  │  AeroDataBox    │  │   Groq AI        │
+│  (UAT)          │  │  (RapidAPI)     │  │   Llama 3.3 70B  │
+│                 │  │                 │  │                  │
+│ • Authenticate  │  │ • Airport delays│  │ • /chat          │
+│ • Search        │  │ • Flight lookup │  │ • /voice-chat    │
+│ • FareQuote     │  │ • Live position │  │ • /flight-       │
+│ • FareRule      │  │ • Route stats   │  │   analysis       │
+│ • Calendar Fare │  └─────────────────┘  └──────────────────┘
+└─────────────────┘
+           │
+┌─────────────────┐  ┌─────────────────┐
+│  OpenWeather    │  │  TBO Hotel API  │
+│ • 5-day forecast│  │ • City search   │
+│ • Weather risk  │  │ • Recovery opts │
+└─────────────────┘  └─────────────────┘
 ```
 
-### Risk Calculation Pipeline
+### Risk Score Formula
 
-```python
-async def calculate_risk_score(flight, origin, destination, date):
-    # 1. Get historical data (40% weight)
-    historical = await opensky_client.get_route_delays(
-        origin_icao=to_icao(origin),
-        dest_icao=to_icao(destination),
-        months_back=12
-    )
-    historical_score = calculate_delay_risk(historical)
-    
-    # 2. Get weather forecast (30% weight)
-    weather = await weather_client.get_flight_weather(
-        origin_city=to_city(origin),
-        dest_city=to_city(destination),
-        flight_date=date
-    )
-    weather_score = weather['risk_score']
-    
-    # 3. Route reliability (20% weight)
-    reliability = historical.get('reliability_score', 50)
-    reliability_score = 100 - reliability
-    
-    # 4. Airline performance (10% weight)
-    airline_score = get_airline_risk(flight.airline)
-    
-    # Calculate weighted average
-    total_score = (
-        historical_score * 0.4 +
-        weather_score * 0.3 +
-        reliability_score * 0.2 +
-        airline_score * 0.1
-    )
-    
-    # 5. Generate AI explanation
-    explanation = await groq_client.generate_risk_summary(
-        origin=origin,
-        destination=destination,
-        risk_score=total_score,
-        factors={
-            'historical': historical_score,
-            'weather': weather['risk_level'],
-            'reliability': reliability
-        }
-    )
-    
-    return {
-        'score': round(total_score),
-        'level': get_risk_level(total_score),
-        'explanation': explanation
-    }
+```
+Risk Score (0–100) =
+  Historical Delay Rate   × 40%   (AeroDataBox airport departure stats)
++ Weather Risk Score      × 30%   (OpenWeather forecast → 0–100)
++ Route Reliability Score × 20%   (AeroDataBox delay index normalised)
++ Airline Performance     × 10%   (AeroDataBox on-time rate)
 ```
 
 ---
 
-## 🚀 Implementation Roadmap (2-Day Build: Feb 26-28, 2026)
+## 🔌 API Credentials (Hackathon UAT)
 
-### Day 1: Backend + Data Integration (8 hours)
+### TBO Air API
+| Field | Value |
+|---|---|
+| Auth URL | `http://Sharedapi.tektravels.com/SharedData.svc/rest/Authenticate` |
+| Search URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/Search` |
+| FareQuote URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareQuote` |
+| FareRule URL | `http://api.tektravels.com/BookingEngineService_Air/AirService.svc/rest/FareRule` |
+| Client ID | `ApiIntegrationNew` |
+| Username | `Hackathon` |
+| Password | `Hackathon@1234` |
+| Token TTL | 24 hrs (00:00–23:59) — cached in-process, generated once per day |
 
-**Hour 1-2: FastAPI Backend Setup**
-✅ Create project structure (`modules/backend/`)
-✅ Install dependencies (`fastapi`, `uvicorn`, `pydantic`, `httpx`)
-✅ Implement `/health` and `/search` endpoints
-✅ Test with `curl` or Postman
+### TBO B2B Portal
+| Field | Value |
+|---|---|
+| URL | https://api.tektravels.com |
+| Username | `Hackathon` |
+| Password | `Hackathon@123` |
 
-**Hour 3-4: TBO Air API Client**
-✅ Create `TBOAirClient` class (`modules/tbo-integration/air-api/`)
-✅ Implement authentication + token caching (30min TTL)
-✅ Implement flight search with error handling
-✅ Test with DXB→DEL route (expect 270+ flights)
-
-**Hour 5-6: Risk Scoring Engine**
-✅ Create `OpenSkyClient` for historical data (`modules/data-sources/opensky/`)
-✅ Create `WeatherClient` for forecasts (`modules/data-sources/weather/`)
-✅ Implement risk calculation algorithm (40% historical, 30% weather, 20% reliability, 10% airline)
-✅ Test with sample data
-
-**Hour 7-8: TBO Hotel API + Groq AI**
-✅ Create `TBOHotelClient` class (`modules/tbo-integration/hotel-api/`)
-✅ Create `GroqClient` for AI summaries (`modules/data-sources/groq/`)
-✅ Integrate hotel recovery logic (trigger at risk ≥ 70%)
-✅ Test complete `/search` endpoint with risk + hotels
-
-### Day 2: Frontend + Polish (8 hours)
-
-**Hour 1-3: Next.js Frontend**
-✅ Create Next.js project (`modules/frontend/`)
-✅ Build flight search form component (origin, destination, date picker)
-✅ Implement API calls to FastAPI backend
-✅ Display flight results with loading states
-
-**Hour 4-5: Risk Visualization**
-✅ Create risk score badge component (color-coded: green/yellow/red)
-✅ Display AI-generated risk explanation
-✅ Add risk factor breakdown (historical, weather, reliability)
-✅ Test with high-risk route (e.g., ORD→BOS in winter)
-
-**Hour 6-7: Hotel Recovery UI**
-✅ Create hotel card component (image, name, price, location)
-✅ Conditionally show hotel panel when risk ≥ 70%
-✅ Add "View Hotels" and "Book Now" buttons
-✅ Implement responsive design (mobile + desktop)
-
-**Hour 8: Testing & Deployment**
-✅ End-to-end test: Search → Risk Analysis → Hotel Recovery
-✅ Deploy backend to local machine or Cloud Run (optional)
-✅ Deploy frontend to Vercel (optional)
-✅ Prepare demo with test routes (DXB→DEL, JFK→SFO)
-
-### Optional Day 3: Production Polish
-📋 Add caching layer (Redis) for API responses
-📋 Implement authentication (JWT tokens)
-📋 Add database (PostgreSQL) for user search history
-📋 Performance optimization (response time <2s)
-📋 Error handling improvements
-📋 Comprehensive test suite  
+### Other APIs
+| Service | Purpose | Free Tier |
+|---|---|---|
+| **AeroDataBox** (RapidAPI) | Live positions, delays, flight lookup | 500 req/month |
+| **OpenWeather** | 5-day weather forecast | 1,000 req/day |
+| **Groq** | Llama 3.3 70B inference | 14,400 req/day |
 
 ---
 
-## 💡 Business Model & Value Proposition
+## 📁 Project Structure
 
-### For Travelers:
-- **Confidence:** Make booking decisions with full transparency  
-- **Cost Savings:** Avoid expensive last-minute distress bookings  
-- **Time Savings:** One platform vs juggling airline sites + forums  
-- **Peace of Mind:** Know backup options exist before booking  
-
-### For TBO:
-- **New Revenue Stream:** Capture distress bookings (hotels during delays)  
-- **Increased Conversion:** Travelers book with confidence = higher close rates  
-- **Inventory Utilization:** Redirect travelers to available inventory during disruptions  
-- **Brand Differentiation:** First B2B travel API platform with predictive intelligence layer  
-
-### Market Opportunity:
-- **$450B+** annual online travel booking market  
-- **22%** of flights experience delays (IATA data)  
-- **$8B+** annual distress hotel bookings (estimate)  
-- **Target Users:** Business travelers, families, seniors (risk-averse segments)  
-
----
-
-## 🎨 What Makes Us Different
-
-| Feature | Traditional Flight Apps | FlightRiskRadar |
-|---------|------------------------|-----------------|
-| **Risk Detection** | ❌ None or basic stats | ✅ Multi-dimensional AI scoring (40% historical, 30% weather, 20% reliability, 10% airline) |
-| **Explanation** | ❌ Just numbers | ✅ AI-generated natural language insights (Groq Llama 3.1) |
-| **Data Sources** | ❌ Single source (airline schedules) | ✅ Historical (OpenSky 2016-present) + Weather forecasts (OpenWeather) |
-| **Proactive Solutions** | ❌ "Good luck!" | ✅ Automatic hotel recovery suggestions (TBO Hotel API) |
-| **Transparency** | ❌ Black box algorithms | ✅ Detailed risk factor breakdown with explanations |
-| **TBO Integration** | ❌ No B2B APIs | ✅ Direct integration with TBO Air (270+ flights) + Hotel (2,845+ hotels) |
-| **Cost** | ❌ Paid APIs (Google Flights, SkyScanner) | ✅ 100% free tier data sources (OpenSky FREE, Groq 14,400/day, OpenWeather 1,000/day) |
-
-**Tagline:**  
-*"Stop guessing if your flight will be delayed. Know the risk **before** you book, with backup plans ready."*
-
----
-
-## 🔧 Technology Stack
-
-**Frontend:**
-- Next.js 16 + React 19
-- TypeScript
-- Tailwind CSS (styling)
-- Radix UI (components)
-
-**Backend:**
-- FastAPI (Python 3.11)
-- Pydantic (data validation)
-- HTTPX (async HTTP client)
-- Uvicorn (ASGI server)
-
-**Data Sources (All Free Tier):**
-- **OpenSky Network** - FREE historical flight data via Trino SQL (2016-present, no API key)
-- **OpenWeather API** - 1,000 free requests/day for weather forecasts
-- **Groq AI (Llama 3.1 70B)** - 14,400 free requests/day for risk summaries
-
-**TBO Integration (Validated):**
-- **TBO Air API** - Flight search via 1A GDS (270 flights tested, DXB→DEL)
-- **TBO Hotel API** - Hotel search (2,845 hotels tested, Dubai)
-
-**Development:**
-- Git + GitHub ([tester248/FlightRiskRadar](https://github.com/tester248/FlightRiskRadar))
-- Python 3.11 + Node.js 22
-- VSCode + Dev Containers (optional)
-
-**Deployment (Optional):**
-- **Backend:** GCP Cloud Run or local Docker
-- **Frontend:** Vercel or Netlify
-- **Database:** PostgreSQL (for production only)
+```
+FlightRiskRadar/
+├── app/
+│   ├── (dashboard)/
+│   │   ├── dashboard/
+│   │   ├── flight-intelligence/
+│   │   ├── live-intelligence/
+│   │   ├── destination-intelligence/
+│   │   ├── saved-trips/
+│   │   ├── ai-chat/
+│   │   └── emergency/
+│   └── api/
+│       ├── tbo-search/
+│       ├── tbo-farequote/
+│       ├── tbo-calendar/
+│       ├── live-tracking/
+│       ├── flight-analysis/
+│       ├── lookup-flight/
+│       ├── chat/
+│       ├── voice-chat/
+│       └── user/
+├── lib/
+│   ├── tboAir.ts                 # Auth + Search + FareQuote + FareRule + Calendar
+│   ├── tboHotel.ts               # TBO Hotel client
+│   ├── flightTrackingProvider.ts # AeroDataBox position, enrichment, 60+ airport coords
+│   ├── aerodatabox.ts            # Delays, lookup, route stats
+│   ├── riskEngine.ts             # Weighted risk calculation
+│   ├── weatherService.ts         # OpenWeather integration
+│   ├── groq.ts                   # Groq client config
+│   └── groqChat.ts               # Chat helpers + system prompts
+├── components/
+│   ├── chat/DashboardChat.tsx
+│   ├── voice/VoiceCompanion.tsx   # Floating voice FAB
+│   ├── intelligence/FlightTrackMap.tsx
+│   └── ui/                        # Card, Badge, shared primitives
+└── types/index.ts
+```
 
 ---
 
-## 📊 Success Metrics (MVP Validation)
+## 🛠️ Local Setup
 
-**Technical Validation:**
-✅ **Risk score accuracy:** 75%+ correlation with actual delays (validated against OpenSky historical data)
-✅ **Response time:** <3s for complete search (TBO Air + risk analysis + hotels)
-✅ **TBO Air API success:** 95%+ query success rate (270 flights returned for DXB→DEL)
-✅ **TBO Hotel API success:** 90%+ availability (2,845 hotels in Dubai test)
-✅ **Groq AI reliability:** 98%+ uptime (14,400 requests/day free tier)
+```bash
+git clone https://github.com/tester248/FlightRiskRadar.git
+cd FlightRiskRadar
+npm install
+cp .env.example .env.local   # fill in GROQ_API_KEY, RAPIDAPI_KEY, OPENWEATHER_API_KEY
+npm run dev                  # → http://localhost:3000
+```
 
-**User Experience:**
-✅ **Search simplicity:** 3 inputs (origin, destination, date) → results
-✅ **Risk clarity:** Color-coded scores + AI explanations (no jargon)
-✅ **Hotel recovery:** Auto-triggered for risk ≥ 70% (zero extra clicks)
-✅ **Mobile responsive:** Works on all screen sizes
+### Required `.env.local` Keys
 
-**Business Impact (Projected):**
-✅ **TBO transaction lift:** 10-20% from distress hotel bookings
-✅ **User confidence increase:** 35%+ willingness to book high-risk routes with backup plans
-✅ **Cost savings:** 25% average savings vs booking after disruption  
+```dotenv
+TBO_AIR_CLIENT_ID=ApiIntegrationNew
+TBO_AIR_USERNAME=Hackathon
+TBO_AIR_PASSWORD=Hackathon@1234
 
----
+TBO_HOTEL_BASE_URL=http://api.tbotechnology.in/TBOHolidays_HotelAPI
+TBO_HOTEL_USERNAME=hackathontest
+TBO_HOTEL_PASSWORD=Hac@98147521
 
-## 🙏 Acknowledgments
-
-Built for **TBO Hackathon 2025** - End Traveler-Focused Experience Track  
-Powered by **TBO APIs** + **OpenSky Network** + **Groq AI** + **OpenWeather**  
-TBO API integration: **Hotel API v6** + **Air API (1A GDS)**  
-Special thanks to open-source communities: FastAPI, Next.js, OpenSky Network
+GROQ_API_KEY=your_groq_key
+RAPIDAPI_KEY=your_rapidapi_key
+OPENWEATHER_API_KEY=your_openweather_key
+```
 
 ---
 
-## 📞 Contact & Demo
+## 🧪 Key Endpoint Reference
 
-**Team:** FlightRiskRadar Team  
-**GitHub:** https://github.com/tester248/FlightRiskRadar  
-**Demo Timeline:** 2-day build (Feb 26-28, 2026)  
-**Build Status:** In Progress (Module structure ready, implementation guides complete)
+```bash
+# Search flights + risk
+POST /api/tbo-search
+{ "origin": "DEL", "destination": "DXB", "date": "2026-03-15", "adults": 1 }
 
-**Quick Demo Path:**
-1. Open the flight search form (localhost:3000)
-2. Enter: **DXB** (Dubai) → **DEL** (Delhi), Date: Any future date
-3. Click **Search Flights**
-4. Observe: 270+ flights with risk scores (0-100), color-coded badges, AI explanations
-5. High-risk flights (≥70): Automatic hotel suggestions appear below
+# Confirm fare (call after search, before booking)
+POST /api/tbo-farequote
+{ "traceId": "<from search>", "resultIndex": "<from search>" }
 
-**Test Routes:**
-- **High Risk:** ORD→BOS (Chicago to Boston in winter - weather delays)
-- **Medium Risk:** DXB→DEL (Dubai to Delhi - traffic congestion)
-- **Low Risk:** SIN→KUL (Singapore to Kuala Lumpur - reliable route)
+# Price calendar — cheapest fare per day
+GET /api/tbo-calendar?origin=DEL&destination=DXB&year=2026&month=3
+
+# Live flight position
+POST /api/live-tracking
+{ "flightNumber": "EK203" }
+
+# AI chat
+POST /api/chat
+{ "message": "Is EK203 usually on time?", "context": { "origin": "DXB" } }
+```
+
+---
+
+## 🔄 TBO Booking Flow
+
+```
+Authenticate → Search → [FareRule] → FareQuote → [SSR] → Ticket (LCC) / Book + Ticket (Non-LCC) → GetBookingDetails
+```
+
+- **LCC** (IndiGo, SpiceJet, GoAir, FlyDubai, AirAsia): `Search → FareQuote → Ticket`
+- **Non-LCC / GDS** (Amadeus, Galileo, Emirates NDC): `Search → FareQuote → Book → Ticket`
+- TraceId valid 15 minutes — same across FareRule, FareQuote, Book, Ticket
+- Token valid midnight-to-midnight — generated once per day
+
+---
+
+## 🗺️ Live Tracking Position Strategy
+
+| Priority | Condition | Source |
+|---|---|---|
+| 1 | Aircraft airborne + AeroDataBox GPS available | **Live GPS** |
+| 2 | En-route / departed, no GPS | **Schedule interpolation** (dep→arr time ratio × great circle) |
+| 3 | On ground / cancelled | **Origin airport coords** |
+| 4 | Landed | **Destination airport coords** |
+| 5 | AeroDataBox unavailable | **Simulation fallback** (`isSimulated: true`) |
+
+---
+
+## 🎙️ Voice Companion
+
+Tap the mic FAB (bottom-right) on any dashboard page:
+
+1. Browser requests mic permission once
+2. Speak your question — Web Speech API transcribes
+3. Groq Llama 3.3 70B responds in 2–4 spoken sentences
+4. Browser reads the response aloud via SpeechSynthesis
+5. Full transcript panel with last 8 exchanges
+
+100% browser-native — no third-party TTS/STT service, zero extra cost.
 
 ---
 
 ## 📄 License
 
-[Your chosen license - e.g., MIT]
+MIT — Built for TBO Hackathon 2026.
 
 ---
 
-**FlightRiskRadar** - *Because air travel deserves transparency.*
+*FlightRiskRadar — Because air travel deserves transparency.*
