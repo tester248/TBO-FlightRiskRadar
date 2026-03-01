@@ -73,3 +73,5 @@ Thumbs.db
 # Documentation (keep in git)
 !*.md
 !README.md
+
+/generated/prisma

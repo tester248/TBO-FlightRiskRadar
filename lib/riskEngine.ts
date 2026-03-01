@@ -285,3 +285,304 @@ function getInsuranceRecommendation(score: number): InsuranceRecommendation {
     reason: "Low risk detected. Travel insurance is optional.",
   };
 }
+
+// ─────────────────────────────────────────────────────────
+// Enhanced Risk Scoring (Module 1)
+// ─────────────────────────────────────────────────────────
+
+/** Refundability risk levels */
+export type RefundabilityLevel = "full" | "partial" | "none";
+
+export interface EnhancedRiskInput extends RiskInput {
+  /** Ticket refundability */
+  refundability?: RefundabilityLevel;
+  /** Flight duration in minutes */
+  durationMinutes?: number;
+  /** Layover time in minutes (0 = direct) */
+  layoverMinutes?: number;
+  /** Whether this is a red-eye flight (22:00–06:00) */
+  isRedEye?: boolean;
+}
+
+export interface EnhancedRiskAssessment extends RiskAssessment {
+  /** Refundability risk score (0–100) */
+  refundabilityRisk: number;
+  /** Layover tight connection risk (0–100) */
+  layoverRisk: number;
+  /** Long duration fatigue score (0–100) */
+  fatigueScore: number;
+  /** Red-eye penalty score (0–25) */
+  redEyePenalty: number;
+  /** Congestion multiplier applied (1.0–1.3) */
+  congestionMultiplier: number;
+  /** Detailed per-factor breakdown for the UI */
+  factorBreakdown: EnhancedFactorBreakdown[];
+  /** AI recommendation text */
+  recommendation: string;
+}
+
+export interface EnhancedFactorBreakdown {
+  name: string;
+  score: number;
+  maxScore: number;
+  icon: string;
+  description: string;
+  category: "core" | "supplementary";
+}
+
+/**
+ * Calculates refundability risk score.
+ * Non-refundable tickets are penalised because disruption costs are higher.
+ */
+export function calculateRefundabilityRisk(
+  level: RefundabilityLevel,
+): number {
+  switch (level) {
+    case "full":
+      return 0;
+    case "partial":
+      return 35;
+    case "none":
+      return 75;
+  }
+}
+
+/**
+ * Calculates layover tight-connection risk.
+ *
+ * | Layover      | Score |
+ * |--------------|-------|
+ * | Direct (0)   | 0     |
+ * | < 60 min     | 85    |
+ * | 60–90 min    | 55    |
+ * | 91–120 min   | 30    |
+ * | > 120 min    | 10    |
+ */
+export function calculateLayoverRisk(layoverMinutes: number): number {
+  if (layoverMinutes <= 0) return 0;
+  if (layoverMinutes < 60) return 85;
+  if (layoverMinutes <= 90) return 55;
+  if (layoverMinutes <= 120) return 30;
+  return 10;
+}
+
+/**
+ * Calculates fatigue score from flight duration.
+ *
+ * Flights over 6 hours start accruing fatigue penalties.
+ * The score rises logarithmically and caps at 80.
+ */
+export function calculateFatigueScore(durationMinutes: number): number {
+  if (durationMinutes <= 360) return 0; // under 6 hours
+  const hoursOver = (durationMinutes - 360) / 60;
+  return Math.min(Math.round(hoursOver * 12), 80);
+}
+
+/**
+ * Red-eye penalty — flat penalty for overnight flights.
+ */
+export function calculateRedEyePenalty(isRedEye: boolean): number {
+  return isRedEye ? 20 : 0;
+}
+
+/**
+ * Congestion multiplier scales the base risk upward under heavy traffic.
+ *
+ * | Aircraft | Multiplier |
+ * |----------|------------|
+ * | < 50     | 1.0        |
+ * | 50–99    | 1.05       |
+ * | 100–199  | 1.15       |
+ * | 200+     | 1.30       |
+ */
+export function getCongestionMultiplier(aircraftCount: number): number {
+  if (aircraftCount < 50) return 1.0;
+  if (aircraftCount < 100) return 1.05;
+  if (aircraftCount < 200) return 1.15;
+  return 1.3;
+}
+
+/**
+ * Builds a recommendation string based on the entire assessment.
+ */
+function buildRecommendation(
+  score: number,
+  refundRisk: number,
+  layoverRisk: number,
+  fatigueScore: number,
+): string {
+  const parts: string[] = [];
+
+  if (score >= 70) {
+    parts.push(
+      "High risk detected. Consider rebooking or purchasing comprehensive travel insurance.",
+    );
+  } else if (score >= 40) {
+    parts.push("Moderate risk. Arrive at the airport early and monitor for updates.");
+  } else {
+    parts.push("Low risk. Your flight looks good — no major concerns detected.");
+  }
+
+  if (refundRisk >= 50) {
+    parts.push(
+      "Your ticket is non-refundable, which increases financial exposure to disruptions.",
+    );
+  }
+
+  if (layoverRisk >= 50) {
+    parts.push(
+      "Your layover is tight. If possible, consider a longer connection window.",
+    );
+  }
+
+  if (fatigueScore >= 40) {
+    parts.push(
+      "Long-haul flight — consider booking a seat with extra legroom and staying hydrated.",
+    );
+  }
+
+  return parts.join(" ");
+}
+
+/**
+ * Enhanced risk calculation that includes all Module 1 factors.
+ *
+ * Core scores (weather, historical, route, airline) are weighted as before.
+ * Supplementary scores (refundability, layover, fatigue, red-eye) are
+ * added at 15% weight combined, and the congestion multiplier is applied last.
+ */
+export function calculateEnhancedRisk(
+  input: EnhancedRiskInput,
+  aircraftCount?: number,
+): EnhancedRiskAssessment {
+  // ── 1. Base risk (existing logic) ──────────────────────
+  const baseAssessment = calculateRisk(input, aircraftCount);
+
+  // ── 2. Supplementary scores ────────────────────────────
+  const refundabilityRisk = calculateRefundabilityRisk(
+    input.refundability ?? "partial",
+  );
+  const layoverRisk = calculateLayoverRisk(input.layoverMinutes ?? 0);
+  const fatigueScore = calculateFatigueScore(input.durationMinutes ?? 0);
+  const redEyePenalty = calculateRedEyePenalty(input.isRedEye ?? false);
+
+  // Supplementary contribution: 15% of combined average
+  const supplementaryAvg =
+    (refundabilityRisk + layoverRisk + fatigueScore + redEyePenalty) / 4;
+  const supplementaryContribution = supplementaryAvg * 0.15;
+
+  // ── 3. Congestion multiplier ───────────────────────────
+  const congestionMultiplier =
+    aircraftCount !== undefined ? getCongestionMultiplier(aircraftCount) : 1.0;
+
+  // ── 4. Final score ─────────────────────────────────────
+  const rawScore =
+    (baseAssessment.overallScore + supplementaryContribution) *
+    congestionMultiplier;
+  const overallScore = Math.min(Math.round(rawScore), 100);
+  const riskLevel = overallScore >= 70 ? "High" : overallScore >= 30 ? "Medium" : "Low";
+
+  // ── 5. Build readable breakdown ────────────────────────
+  const factorBreakdown: EnhancedFactorBreakdown[] = [
+    {
+      name: "Weather",
+      score: baseAssessment.factors.weather.score,
+      maxScore: 100,
+      icon: "🌤️",
+      description: baseAssessment.factors.weather.details,
+      category: "core",
+    },
+    {
+      name: "Historical Delays",
+      score: baseAssessment.factors.historical.score,
+      maxScore: 100,
+      icon: "📊",
+      description: baseAssessment.factors.historical.details,
+      category: "core",
+    },
+    {
+      name: "Route Reliability",
+      score: baseAssessment.factors.route.score,
+      maxScore: 100,
+      icon: "🛤️",
+      description: baseAssessment.factors.route.details,
+      category: "core",
+    },
+    {
+      name: "Airline Performance",
+      score: baseAssessment.factors.airline.score,
+      maxScore: 100,
+      icon: "✈️",
+      description: baseAssessment.factors.airline.details,
+      category: "core",
+    },
+    {
+      name: "Refundability Risk",
+      score: refundabilityRisk,
+      maxScore: 100,
+      icon: "💳",
+      description:
+        refundabilityRisk === 0
+          ? "Fully refundable ticket — low financial exposure."
+          : refundabilityRisk <= 35
+            ? "Partially refundable — some costs recoverable."
+            : "Non-refundable ticket — high financial exposure.",
+      category: "supplementary",
+    },
+    {
+      name: "Layover Risk",
+      score: layoverRisk,
+      maxScore: 100,
+      icon: "⏱️",
+      description:
+        layoverRisk === 0
+          ? "Direct flight — no connection risk."
+          : layoverRisk >= 50
+            ? "Tight connection window — risk of missed flight."
+            : "Adequate layover time.",
+      category: "supplementary",
+    },
+    {
+      name: "Fatigue Score",
+      score: fatigueScore,
+      maxScore: 80,
+      icon: "😴",
+      description:
+        fatigueScore === 0
+          ? "Short/medium haul — no fatigue concern."
+          : "Long-haul flight may cause fatigue. Plan rest accordingly.",
+      category: "supplementary",
+    },
+    {
+      name: "Red-Eye Penalty",
+      score: redEyePenalty,
+      maxScore: 25,
+      icon: "🌙",
+      description: redEyePenalty > 0
+        ? "Overnight flight — disrupted sleep schedule."
+        : "Daytime departure — no red-eye penalty.",
+      category: "supplementary",
+    },
+  ];
+
+  const recommendation = buildRecommendation(
+    overallScore,
+    refundabilityRisk,
+    layoverRisk,
+    fatigueScore,
+  );
+
+  return {
+    ...baseAssessment,
+    overallScore,
+    riskLevel,
+    refundabilityRisk,
+    layoverRisk,
+    fatigueScore,
+    redEyePenalty,
+    congestionMultiplier,
+    factorBreakdown,
+    recommendation,
+    summary: `Overall risk: ${overallScore}/100 (${riskLevel}). ${recommendation}`,
+  };
+}

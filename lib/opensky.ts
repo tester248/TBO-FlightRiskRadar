@@ -292,3 +292,129 @@ function aggregateStates(states: OpenSkyStateVector[]): CongestionData {
         : 0,
   };
 }
+
+// ─────────────────────────────────────────────────────────
+// Single-aircraft lookup
+// ─────────────────────────────────────────────────────────
+
+/** Live position data for a single aircraft from OpenSky */
+export interface OpenSkyAircraftPosition {
+  icao24: string;
+  callsign: string | null;
+  latitude: number;
+  longitude: number;
+  altitude: number;   // feet
+  speed: number;      // knots
+  heading: number;    // degrees
+  onGround: boolean;
+  lastContact: number; // epoch seconds
+}
+
+// Cache for single aircraft lookups (2 min TTL)
+const AIRCRAFT_CACHE_TTL_MS = 2 * 60 * 1_000;
+
+interface AircraftCache {
+  data: OpenSkyAircraftPosition;
+  expiresAt: number;
+}
+
+const aircraftCache = new Map<string, AircraftCache>();
+
+/**
+ * Look up a single aircraft by ICAO24 hex code.
+ *
+ * Uses OpenSky `/states/all?icao24=<hex>` which returns the live state
+ * vector for that specific transponder.
+ *
+ * @param icao24  ICAO24 hex transponder code, e.g. "4079cc"
+ * @returns       Live position data or null if unavailable
+ */
+export async function fetchOpenSkyAircraft(
+  icao24: string,
+): Promise<OpenSkyAircraftPosition | null> {
+  const hex = icao24.toLowerCase().trim();
+
+  // Check cache
+  const cached = aircraftCache.get(hex);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data;
+  }
+
+  // Get auth token
+  const token = await getOpenSkyToken();
+  if (!token) {
+    console.warn("[OpenSky] No valid token — cannot look up aircraft.");
+    return null;
+  }
+
+  try {
+    const url = `${STATES_URL}?icao24=${encodeURIComponent(hex)}`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (response.status === 401) {
+      invalidateOpenSkyToken();
+      console.warn("[OpenSky] 401 on aircraft lookup — token invalidated.");
+      return null;
+    }
+
+    if (!response.ok) {
+      console.warn(`[OpenSky] Aircraft lookup failed — HTTP ${response.status}`);
+      return null;
+    }
+
+    const payload = (await response.json()) as OpenSkyStatesResponse;
+
+    if (!payload.states || payload.states.length === 0) {
+      console.info(`[OpenSky] No state vector found for icao24=${hex}`);
+      return null;
+    }
+
+    const sv = payload.states[0];
+    const lat = sv[6];  // latitude
+    const lng = sv[5];  // longitude
+
+    if (lat === null || lng === null) {
+      console.info(`[OpenSky] Aircraft ${hex} found but no position data.`);
+      return null;
+    }
+
+    const baroAlt = sv[7];    // metres
+    const velocity = sv[9];   // m/s
+    const track = sv[10];     // degrees
+    const onGround = sv[8];
+    const callsign = sv[1];
+
+    const data: OpenSkyAircraftPosition = {
+      icao24: sv[0],
+      callsign: callsign?.trim() || null,
+      latitude: lat,
+      longitude: lng,
+      altitude: baroAlt !== null ? Math.round(baroAlt * 3.28084) : 0,  // metres → feet
+      speed: velocity !== null ? Math.round(velocity * 1.94384) : 0,    // m/s → knots
+      heading: track !== null ? Math.round(track) : 0,
+      onGround,
+      lastContact: sv[4],
+    };
+
+    aircraftCache.set(hex, { data, expiresAt: Date.now() + AIRCRAFT_CACHE_TTL_MS });
+    return data;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn(`[OpenSky] Aircraft lookup failed: ${msg}`);
+    return null;
+  }
+}
+
+/**
+ * Check if a string looks like an ICAO24 hex code (6 hex chars).
+ */
+export function isIcao24Hex(input: string): boolean {
+  return /^[0-9a-f]{6}$/i.test(input.trim());
+}
