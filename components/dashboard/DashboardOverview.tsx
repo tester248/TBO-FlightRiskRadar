@@ -20,7 +20,7 @@ interface Stats {
   flightsMonitored: number
   avgRiskScore: number
   activeAlerts: number
-  tripsThisYear: number
+  uniqueRoutes: number
   upcomingTrips: number
 }
 
@@ -32,11 +32,14 @@ interface Flight {
   destination: string
   date: string
   time: string
-  risk: number
+  risk: number | null
   riskLabel: string
-  riskVariant: 'success' | 'warning' | 'danger'
-  price?: number
-  currency?: string
+  riskVariant: 'success' | 'warning' | 'danger' | 'neutral'
+  price: number | null
+  currency: string | null
+  liveStatus: string | null
+  depDelay: number | null
+  source: 'analysis' | 'aviationstack'
 }
 
 // ─── Quick actions ────────────────────────────────────────────────────────────
@@ -123,6 +126,9 @@ function StatCard({ label, value, sub, accent }: {
 export function DashboardOverview() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [flights, setFlights] = useState<Flight[]>([])
+  const [flightSource, setFlightSource] = useState<'analyses' | 'aviationstack_live' | null>(null)
+  const [flightNotice, setFlightNotice] = useState<string | null>(null)
+  const [hasData, setHasData] = useState(true)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -134,8 +140,15 @@ export function DashboardOverview() {
         ])
         const statsJson = await statsRes.json()
         const flightsJson = await flightsRes.json()
-        if (statsJson.success) setStats(statsJson.data.stats)
-        if (flightsJson.success) setFlights(flightsJson.data.flights ?? [])
+        if (statsJson.success) {
+          setStats(statsJson.data.stats)
+          setHasData(statsJson.data.hasData ?? true)
+        }
+        if (flightsJson.success) {
+          setFlights(flightsJson.data.flights ?? [])
+          setFlightSource(flightsJson.data.source ?? null)
+          setFlightNotice(flightsJson.data.notice ?? null)
+        }
       } catch {
         // non-fatal
       } finally {
@@ -178,9 +191,9 @@ export function DashboardOverview() {
               accent={stats && stats.activeAlerts > 0 ? 'text-amber-400' : undefined}
             />
             <StatCard
-              label="Upcoming Trips"
-              value={stats?.upcomingTrips ?? '—'}
-              sub={`${stats?.tripsThisYear ?? '—'} this year`}
+              label="Unique Routes"
+              value={stats?.uniqueRoutes ?? '—'}
+              sub="distinct routes"
               accent="text-indigo-400"
             />
           </div>
@@ -215,7 +228,7 @@ export function DashboardOverview() {
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-widest text-neutral-500">
-            Recent &amp; Upcoming Flights
+            {flightSource === 'aviationstack_live' ? 'Live Global Flights' : 'Recent Analysed Flights'}
           </h2>
           <Link
             href="/saved-trips"
@@ -224,6 +237,12 @@ export function DashboardOverview() {
             View all →
           </Link>
         </div>
+
+        {flightNotice && (
+          <p className="mb-3 rounded-lg bg-indigo-950/40 px-3 py-2 text-xs text-indigo-300 border border-indigo-900/60">
+            {flightNotice}
+          </p>
+        )}
 
         {loading ? (
           <div className="space-y-2">
@@ -245,7 +264,7 @@ export function DashboardOverview() {
                     <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500">Route</th>
                     <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500 hidden sm:table-cell">Date</th>
                     <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500 hidden md:table-cell">Airline</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500">Risk</th>
+                    <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500">Status / Risk</th>
                     <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 hidden lg:table-cell">Price</th>
                   </tr>
                 </thead>
@@ -263,12 +282,37 @@ export function DashboardOverview() {
                       </td>
                       <td className="px-4 py-3 text-neutral-400 hidden md:table-cell">{f.airline}</td>
                       <td className="px-4 py-3">
-                        <Badge variant={f.riskVariant} className="text-[10px]">
-                          {f.riskLabel} · {f.risk}
-                        </Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {f.source === 'analysis' && f.risk !== null ? (
+                            <Badge variant={f.riskVariant === 'neutral' ? 'warning' : f.riskVariant} className="text-[10px]">
+                              {f.riskLabel} · {f.risk}
+                            </Badge>
+                          ) : null}
+                          {f.liveStatus && (
+                            <Badge
+                              variant={
+                                f.liveStatus === 'active' ? 'success'
+                                : f.liveStatus === 'cancelled' ? 'danger'
+                                : f.liveStatus === 'landed' ? 'neutral'
+                                : 'warning'
+                              }
+                              className="text-[10px] capitalize"
+                            >
+                              {f.liveStatus}
+                            </Badge>
+                          )}
+                          {f.depDelay !== null && f.depDelay > 0 && (
+                            <Badge variant="warning" className="text-[10px]">
+                              +{f.depDelay}m delay
+                            </Badge>
+                          )}
+                          {!f.liveStatus && f.risk === null && (
+                            <span className="text-xs text-neutral-600">—</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right text-neutral-400 hidden lg:table-cell">
-                        {f.price ? `${f.currency} ${f.price.toLocaleString()}` : '—'}
+                        {f.price ? `${f.currency ?? ''} ${f.price.toLocaleString()}` : '—'}
                       </td>
                     </tr>
                   ))}

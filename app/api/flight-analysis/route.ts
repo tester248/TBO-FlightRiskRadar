@@ -24,6 +24,7 @@ import { getFAAStatus, faaStatusToScore } from '@/lib/faaStatus'
 import { getTravelAdvisory, advisoryToScore, advisoryDescription } from '@/lib/travelAdvisory'
 import { getGPSJamLevel, combineGPSJamScores, gpsJamDescription as buildGPSJamDesc } from '@/lib/gpsJam'
 import { AIRPORTS } from '@/lib/airports'
+import { saveAnalysis } from '@/lib/analysisStore'
 
 // ─────────────────────────────────────────────────────────
 // Request / Response types
@@ -283,6 +284,22 @@ export async function POST(
     }
 
     const riskAssessment = calculateEnhancedRisk(riskInput)
+
+    // ── Auto-save to analysis store (in-memory + Supabase) ────────────────────
+    if (origin && destination) {
+      saveAnalysis({
+        flightNumber: flightNumber ?? null,
+        airline: null, // enriched separately via AeroDataBox lookup
+        origin,
+        destination,
+        flightDate: new Date().toISOString().slice(0, 10),
+        depTime: null,
+        riskScore: riskAssessment.overallScore,
+        riskLevel: riskAssessment.riskLevel,
+        price: null,
+        currency: null,
+      }).catch(err => console.warn('[flight-analysis] Failed to save analysis:', err))
+    }
 
     return NextResponse.json({
       success: true,

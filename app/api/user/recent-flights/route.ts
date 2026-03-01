@@ -1,16 +1,25 @@
 /**
- * Recent Flights API
- * Returns user's recent flight searches and monitored flights
- * In demo mode, returns sample flights
- * In production, would fetch from database
+ * Recent Flights API — real data from analysisStore + AviationStack live enrichment.
+ *
+ * GET /api/user/recent-flights
+ *   - Returns flights the user has actually analysed (from analysisStore / Supabase)
+ *   - Enriches each with live AviationStack status if available
+ *   - When no analyses exist yet, falls back to AviationStack live global flights
+ *     on popular routes so the dashboard is never blank
+ *
+ * POST /api/user/recent-flights  (internal — called by flight-analysis route)
+ *   - Saves a completed analysis to the store
  */
 
-import { NextRequest } from 'next/server'
-import { successResponse, errorResponse } from '@/lib/api-response'
+import { type NextRequest, NextResponse } from 'next/server'
+import { getRecentAnalyses } from '@/lib/analysisStore'
+import { getDashboardFlights, getLiveFlightStatus, statusToVariant, type AVSFlight } from '@/lib/aviationstack'
 
 export const dynamic = 'force-dynamic'
 
-interface Flight {
+// ─── Types ─────────────────────────────────────────────────────────────────────
+
+interface DashboardFlight {
   id: string
   airline: string
   code: string
@@ -20,103 +29,124 @@ interface Flight {
   time: string
   risk: number
   riskLabel: string
-  riskVariant: 'success' | 'warning' | 'danger'
-  price?: number
-  currency?: string
+  riskVariant: 'success' | 'warning' | 'danger' | 'neutral'
+  price: number | null
+  currency: string | null
+  liveStatus: string | null
+  depDelay: number | null
+  source: 'analysis' | 'aviationstack'
 }
 
-/**
- * GET /api/user/recent-flights
- * Returns recent flights for the authenticated user
- */
-export async function GET(request: NextRequest) {
-  try {
-    // In production, fetch from database based on user ID
-    // For demo mode, return sample flights
-    const userId = request.headers.get('x-user-id')
-    const isDemo = request.headers.get('x-demo-mode') === 'true'
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-    // Sample flights for demo
-    // In production, this would be: SELECT * FROM flights WHERE user_id = ? ORDER BY created_at DESC LIMIT 10
-    const recentFlights: Flight[] = [
-      {
-        id: '1',
-        airline: 'Emirates',
-        code: 'EK203',
-        origin: 'DXB',
-        destination: 'DEL',
-        date: '2026-03-02', // Tomorrow
-        time: '08:20',
-        risk: 34,
-        riskLabel: 'Moderate',
-        riskVariant: 'warning',
-        price: 1850,
-        currency: 'AED',
-      },
-      {
-        id: '2',
-        airline: 'Air India',
-        code: 'AI115',
-        origin: 'DEL',
-        destination: 'LHR',
-        date: '2026-03-06',
-        time: '02:05',
-        risk: 11,
-        riskLabel: 'Low',
-        riskVariant: 'success',
-        price: 45000,
-        currency: 'INR',
-      },
-      {
-        id: '3',
-        airline: 'British Airways',
-        code: 'BA178',
-        origin: 'LHR',
-        destination: 'JFK',
-        date: '2026-03-15',
-        time: '11:30',
-        risk: 8,
-        riskLabel: 'Low',
-        riskVariant: 'success',
-        price: 850,
-        currency: 'GBP',
-      },
-    ]
+function riskVariant(score: number): 'success' | 'warning' | 'danger' {
+  if (score < 40) return 'success'
+  if (score < 70) return 'warning'
+  return 'danger'
+}
 
-    return successResponse({
-      flights: recentFlights,
-      count: recentFlights.length,
-      isDemoData: isDemo,
-    })
-  } catch (error) {
-    console.error('[Recent Flights API] Error:', error)
-    return errorResponse('Failed to fetch recent flights', 500)
+function riskLabel(score: number): string {
+  if (score < 40) return 'Low'
+  if (score < 70) return 'Moderate'
+  return 'High'
+}
+
+/** Build a DashboardFlight from a stored analysis (+ optional live enrichment) */
+function fromAnalysis(
+  analysis: Awaited<ReturnType<typeof getRecentAnalyses>>[number],
+  live: AVSFlight | null,
+): DashboardFlight {
+  return {
+    id: analysis.id,
+    airline: analysis.airline ?? live?.airline ?? 'Unknown Airline',
+    code: analysis.flightNumber ?? `${analysis.origin}→${analysis.destination}`,
+    origin: analysis.origin,
+    destination: analysis.destination,
+    date: analysis.flightDate ?? live?.flightDate ?? analysis.analyzedAt.slice(0, 10),
+    time: analysis.depTime ?? (live?.scheduledDep ? live.scheduledDep.slice(11, 16) : '—'),
+    risk: analysis.riskScore,
+    riskLabel: riskLabel(analysis.riskScore),
+    riskVariant: riskVariant(analysis.riskScore),
+    price: analysis.price,
+    currency: analysis.currency,
+    liveStatus: live?.status ?? null,
+    depDelay: live?.depDelayMinutes ?? null,
+    source: 'analysis',
   }
 }
 
-/**
- * POST /api/user/recent-flights
- * Save a flight search to user's history
- */
-export async function POST(request: NextRequest) {
+/** Build a DashboardFlight from an AviationStack live feed entry (no stored risk) */
+function fromAVS(avs: AVSFlight): DashboardFlight {
+  // Use a neutral risk score (50) for live feed flights not yet analysed
+  const dummyRisk = 50
+  return {
+    id: `avs-${avs.flightNumber}-${avs.flightDate}`,
+    airline: avs.airline,
+    code: avs.flightNumber,
+    origin: avs.origin,
+    destination: avs.destination,
+    date: avs.flightDate,
+    time: avs.scheduledDep ? avs.scheduledDep.slice(11, 16) : '—',
+    risk: dummyRisk,
+    riskLabel: 'Not analysed',
+    riskVariant: statusToVariant(avs.status),
+    price: null,
+    currency: null,
+    liveStatus: avs.status,
+    depDelay: avs.depDelayMinutes,
+    source: 'aviationstack',
+  }
+}
+
+// ─── GET ──────────────────────────────────────────────────────────────────────
+
+export async function GET(_req: NextRequest) {
   try {
-    const body = await request.json()
-    
-    // Validate required fields
-    if (!body.airline || !body.code || !body.origin || !body.destination) {
-      return errorResponse('Missing required flight information', 400)
+    const analyses = await getRecentAnalyses(10)
+
+    if (analyses.length > 0) {
+      // Enrich stored analyses with live status from AviationStack
+      const enriched = await Promise.allSettled(
+        analyses.map(async (a) => {
+          let live: AVSFlight | null = null
+          if (a.flightNumber) {
+            live = await getLiveFlightStatus(a.flightNumber).catch(() => null)
+          }
+          return fromAnalysis(a, live)
+        }),
+      )
+
+      const flights: DashboardFlight[] = enriched
+        .filter((r): r is PromiseFulfilledResult<DashboardFlight> => r.status === 'fulfilled')
+        .map(r => r.value)
+
+      return NextResponse.json({
+        success: true,
+        data: { flights, count: flights.length, source: 'analyses' },
+        timestamp: new Date().toISOString(),
+      })
     }
 
-    // In production, save to database:
-    // INSERT INTO flights (user_id, airline, code, origin, destination, ...) VALUES (?, ?, ...)
-    
-    // For demo, just acknowledge
-    return successResponse({
-      message: 'Flight saved to history',
-      flight: body,
+    // No analyses yet — show real live flights from AviationStack as a seed view
+    const liveFlights = await getDashboardFlights(8)
+    const flights = liveFlights.map(fromAVS)
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        flights,
+        count: flights.length,
+        source: 'aviationstack_live',
+        notice: 'Analyse a flight to see your personal history here.',
+      },
+      timestamp: new Date().toISOString(),
     })
   } catch (error) {
-    console.error('[Recent Flights API] Save error:', error)
-    return errorResponse('Failed to save flight', 500)
+    console.error('[recent-flights] Error:', error)
+    return NextResponse.json(
+      { success: false, error: 'Failed to fetch recent flights' },
+      { status: 500 },
+    )
   }
 }
+
