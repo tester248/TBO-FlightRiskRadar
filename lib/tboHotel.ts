@@ -115,6 +115,13 @@ const IATA_TO_CITY: Record<string, CityConfig> = {
   // Europe
   LHR: { tboCityCode: '126632', country: 'GB' },  // London
   CDG: { tboCityCode: '131408', country: 'FR' },  // Paris
+  FRA: { tboCityCode: '119549', country: 'DE' },  // Frankfurt
+  AMS: { tboCityCode: '101843', country: 'NL' },  // Amsterdam
+  MAD: { tboCityCode: '127258', country: 'ES' },  // Madrid
+  FCO: { tboCityCode: '131735', country: 'IT' },  // Rome
+  BCN: { tboCityCode: '107975', country: 'ES' },  // Barcelona
+  IST: { tboCityCode: '122321', country: 'TR' },  // Istanbul
+  MUC: { tboCityCode: '129426', country: 'DE' },  // Munich
   // North America
   JFK: { tboCityCode: '161033', country: 'US' },  // New York JFK
   LAX: { tboCityCode: '125908', country: 'US' },  // Los Angeles
@@ -126,6 +133,9 @@ const IATA_TO_CITY: Record<string, CityConfig> = {
   NRT: { tboCityCode: '148251', country: 'JP' },  // Tokyo
   BKK: { tboCityCode: '144092', country: 'TH' },  // Bangkok
   KUL: { tboCityCode: '123768', country: 'MY' },  // Kuala Lumpur
+  SYD: { tboCityCode: '140641', country: 'AU' },  // Sydney
+  ICN: { tboCityCode: '150898', country: 'KR' },  // Seoul
+  HND: { tboCityCode: '148251', country: 'JP' },  // Tokyo Haneda (same city as NRT)
 }
 
 // ─── Dynamic hotel code lookup ───────────────────────────────────────────────
@@ -216,6 +226,62 @@ const FALLBACK_HOTELS: Record<string, Array<{ name: string; rating: number; pric
     { name: 'Mandarin Oriental Bangkok',   rating: 5, price: 32000, area: 'Riverside',        amenities: 'Riverside location, Pool, Spa, Historic wing' },
     { name: 'Centara Grand at CentralWorld', rating: 5, price: 14000, area: 'Ratchaprasong', amenities: 'Rooftop bar, Pool, Connected to shopping mall' },
     { name: 'Ibis Bangkok Silom',          rating: 3, price: 4500,  area: 'Silom',            amenities: 'BTS access, Restaurant, Budget-friendly' },
+  ],
+  FRA: [
+    { name: 'Steigenberger Airport Hotel Frankfurt', rating: 5, price: 28000, area: 'Frankfurt Airport',  amenities: 'Connected to Terminal 1, Pool, Spa, Multiple restaurants' },
+    { name: 'Hilton Frankfurt Airport',              rating: 4, price: 18000, area: 'Frankfurt Airport',  amenities: 'Skywalk to terminal, Pool, Gym, Restaurant' },
+    { name: 'Sheraton Frankfurt Airport',            rating: 4, price: 16000, area: 'Frankfurt Airport',  amenities: 'Attached to terminal, Pool, Spa, Conference centre' },
+    { name: 'Moxy Frankfurt City Center',            rating: 3, price: 8500,  area: 'Frankfurt City',    amenities: 'Free Wi-Fi, Bar, Near Römerberg, Modern design' },
+    { name: 'ibis Frankfurt City Messe',             rating: 3, price: 6000,  area: 'Frankfurt Messe',   amenities: 'Free Wi-Fi, Restaurant, Near trade fair, Budget-friendly' },
+  ],
+  AMS: [
+    { name: 'Hilton Amsterdam Airport Schiphol',     rating: 5, price: 24000, area: 'Schiphol Airport',  amenities: 'Connected to terminal, Pool, Spa, Multiple restaurants' },
+    { name: 'Kimpton De Witt Amsterdam',             rating: 5, price: 30000, area: 'City Centre',       amenities: 'Boutique hotel, Bar, Near Central Station' },
+    { name: 'Novotel Amsterdam City',                rating: 4, price: 14000, area: 'Amsterdam Centre',  amenities: 'Pool, Gym, Restaurant, Near tram' },
+    { name: 'ibis Amsterdam Airport Schiphol',       rating: 3, price: 7000,  area: 'Near Schiphol',     amenities: 'Free shuttle, Restaurant, Budget-friendly' },
+  ],
+  FCO: [
+    { name: 'Rome Cavalieri Waldorf Astoria',        rating: 5, price: 42000, area: 'Monte Mario Hill', amenities: 'Pool, Spa, 3 Michelin-starred restaurant, City views' },
+    { name: 'Bettoja Hotel Mediterraneo',            rating: 4, price: 14000, area: 'Termini Station',  amenities: 'Rooftop terrace, Restaurant, Near metro' },
+    { name: 'Hilton Rome Airport',                   rating: 4, price: 16000, area: 'Fiumicino Airport', amenities: 'Connected to terminal, Pool, Gym, Restaurant' },
+    { name: 'ibis Roma Fiumicino Aeroporto',         rating: 3, price: 6500,  area: 'Near FCO Airport',  amenities: 'Free shuttle, Restaurant, Budget-friendly' },
+  ],
+  MAD: [
+    { name: 'Mandarin Oriental Ritz Madrid',         rating: 5, price: 48000, area: 'Paseo del Prado',  amenities: 'Historic palace hotel, Pool, Spa, Fine dining' },
+    { name: 'Hotel NH Madrid Barajas Airport',       rating: 4, price: 12000, area: 'Barajas Airport',  amenities: 'Free airport shuttle, Pool, Gym, Restaurant' },
+    { name: 'ibis Madrid Centro Las Ventas',         rating: 3, price: 6000,  area: 'Las Ventas',       amenities: 'Free Wi-Fi, Restaurant, Near metro, Budget option' },
+  ],
+  IST: [
+    { name: 'Four Seasons Istanbul at Sultanahmet',  rating: 5, price: 52000, area: 'Sultanahmet',      amenities: 'Historic mansion, Pool, Spa, Bosphorus views' },
+    { name: 'Conrad Istanbul Bosphorus',             rating: 5, price: 32000, area: 'Beşiktaş',         amenities: 'Bosphorus views, Pool, Spa, Multiple restaurants' },
+    { name: 'Novotel Istanbul Airport',               rating: 4, price: 10000, area: 'New Istanbul Airport', amenities: 'Connected walkway, Pool, Gym, Restaurant' },
+    { name: 'ibis Istanbul Zeytinburnu',             rating: 3, price: 4500,  area: 'Zeytinburnu',      amenities: 'Free Wi-Fi, Restaurant, Near tram, Budget option' },
+  ],
+  SYD: [
+    { name: 'Park Hyatt Sydney',                    rating: 5, price: 50000, area: 'The Rocks',         amenities: 'Opera House views, Pool, Spa, Fine dining' },
+    { name: 'Sofitel Sydney Darling Harbour',        rating: 5, price: 30000, area: 'Darling Harbour',  amenities: 'Harbour views, Pool, Spa, Multiple restaurants' },
+    { name: 'Rydges Sydney Airport',                 rating: 4, price: 16000, area: 'Sydney Airport',   amenities: 'Direct airport access, Pool, Gym, Restaurant' },
+    { name: 'ibis Sydney Airport',                  rating: 3, price: 8000,  area: 'Near SYD Airport', amenities: 'Free shuttle, Restaurant, Budget-friendly' },
+  ],
+  ICN: [
+    { name: 'Grand Hyatt Incheon',                  rating: 5, price: 28000, area: 'Incheon Airport',  amenities: 'Connected to terminal, Pool, Spa, Multiple restaurants' },
+    { name: 'Novotel Ambassador Seoul Gangnam',      rating: 4, price: 18000, area: 'Gangnam, Seoul',   amenities: 'Pool, Spa, Restaurant, Near subway' },
+    { name: 'ibis Ambassador Seoul Insadong',        rating: 3, price: 7500,  area: 'Insadong, Seoul',  amenities: 'Free Wi-Fi, Restaurant, Near Gyeongbokgung' },
+  ],
+  BCN: [
+    { name: 'Hotel Arts Barcelona',                 rating: 5, price: 46000, area: 'Barceloneta Beach', amenities: 'Beachfront, Pool, Spa, Michelin restaurant, Sea views' },
+    { name: 'Hilton Diagonal Mar Barcelona',        rating: 4, price: 20000, area: 'Diagonal Mar',      amenities: 'Pool, Gym, Spa, Near beach' },
+    { name: 'ibis Barcelona Centro',                rating: 3, price: 7000,  area: 'Barcelona Centre',  amenities: 'Free Wi-Fi, Restaurant, Near Las Ramblas' },
+  ],
+  MUC: [
+    { name: 'Bayerischer Hof',                      rating: 5, price: 38000, area: 'Munich City Centre', amenities: 'Historic hotel, Rooftop pool, Spa, Multiple restaurants' },
+    { name: 'NH Munich Airport',                    rating: 4, price: 14000, area: 'Munich Airport',     amenities: 'Free shuttle, Pool, Gym, Restaurant' },
+    { name: 'ibis Munich City Nord',                rating: 3, price: 7000,  area: 'Munich Nord',        amenities: 'Free Wi-Fi, Restaurant, Near subway, Budget option' },
+  ],
+  HND: [
+    { name: 'Cerulean Tower Tokyu Hotel',           rating: 5, price: 38000, area: 'Shibuya, Tokyo',    amenities: 'City views, Pool, Spa, Jazz lounge' },
+    { name: 'Haneda Excel Hotel Tokyu',             rating: 4, price: 14000, area: 'Haneda Airport',    amenities: 'Direct airport access, Restaurant, Free Wi-Fi' },
+    { name: 'ibis Tokyo Shinjuku',                  rating: 3, price: 7500,  area: 'Shinjuku, Tokyo',   amenities: 'Free Wi-Fi, Restaurant, Near JR Shinjuku station' },
   ],
   DOH: [
     { name: 'Mandarin Oriental Doha',      rating: 5, price: 30000, area: 'West Bay',         amenities: 'Private beach, Pool, Spa, Bay views' },
@@ -312,7 +378,7 @@ function buildFallbackResults(
   maxResults: number = 5,
 ): HotelSearchResults {
   const cityName = iata
-  const seed = (FALLBACK_HOTELS[iata] ?? FALLBACK_HOTELS['DEL']).slice(0, maxResults)
+  const seed = (FALLBACK_HOTELS[iata] ?? FALLBACK_HOTELS['LHR']).slice(0, maxResults)
   const hotels: Hotel[] = seed.map((h, i) => ({
     hotelCode: `CURATED_${iata}_${i + 1}`,
     hotelName: h.name,
