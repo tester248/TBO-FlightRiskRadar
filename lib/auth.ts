@@ -54,7 +54,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     const payload = verifyToken(token)
     if (!payload) return null
 
-    // Try Supabase first (works over HTTPS)
+    // Try Supabase public.users first
     if (isSupabaseAvailable() && supabase) {
       const { data, error } = await supabase
         .from('users')
@@ -84,6 +84,16 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
           email: user.email,
           role: user.role,
         }
+      }
+    }
+
+    // If the JWT is valid but the user isn't in public.users / Prisma,
+    // they are a Supabase Auth user (auth.users). Trust the signed token.
+    if (payload.userId) {
+      return {
+        id: payload.userId,
+        email: '',   // email not stored in our JWT; fetch from Supabase Auth if needed
+        role: (payload.role as 'user' | 'admin') ?? 'user',
       }
     }
 
