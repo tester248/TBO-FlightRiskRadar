@@ -475,30 +475,58 @@ export async function searchHotels(params: HotelSearchRequest): Promise<HotelSea
         const statusCode = data.Status?.Code ?? data.status?.code
 
         if (Array.isArray(rawHotels) && rawHotels.length > 0) {
-          const hotels: Hotel[] = rawHotels.slice(0, params.maxResults ?? 10).map((hotel: Record<string, unknown>) => ({
-            hotelCode: String(hotel.HotelCode ?? hotel.Id ?? ''),
-            hotelName: String(hotel.HotelName ?? 'Hotel'),
-            address: String(hotel.HotelAddress ?? hotel.Address ?? ''),
-            city: String(hotel.HotelCityName ?? iata),
-            countryCode: String(hotel.CountryCode ?? cityConfig.country),
-            rating: Number(hotel.StarRating ?? hotel.Rating ?? 0),
-            minPrice: Number((hotel.Price as Record<string, unknown>)?.PublishedPrice ?? hotel.MinRate ?? 0),
-            currency: params.currency ?? String((hotel.Price as Record<string, unknown>)?.CurrencyCode ?? 'INR'),
-            imageUrl: String(hotel.HotelPicture ?? '') || undefined,
-            amenities: Array.isArray(hotel.Facilities) ? hotel.Facilities as string[] : [],
-            latitude: hotel.Latitude as number | undefined,
-            longitude: hotel.Longitude as number | undefined,
-            refundable: Boolean(hotel.IsRefundable ?? false),
-            cancellationPolicy: String(hotel.CancellationPolicy ?? 'Standard cancellation applies'),
-          }))
+          const hotels: Hotel[] = rawHotels.slice(0, params.maxResults ?? 10).map((hotel: Record<string, unknown>) => {
+            // TBO nests prices inside Rooms[0].RatePlans[0].Rooms[0].TotalFare
+            const hotelRooms = hotel.Rooms as Array<Record<string, unknown>> | undefined
+            const ratePlans = hotelRooms?.[0]?.RatePlans as Array<Record<string, unknown>> | undefined
+            const rateRoom = (ratePlans?.[0]?.Rooms as Array<Record<string, unknown>> | undefined)?.[0]
+            const tboPrice = Number(
+              rateRoom?.TotalFare ??
+              rateRoom?.PublishedPrice ??
+              (hotel.Price as Record<string, unknown>)?.PublishedPrice ??
+              (hotel.Price as Record<string, unknown>)?.TotalFare ??
+              hotel.MinRate ??
+              hotel.TotalFare ??
+              0
+            )
+            const tboCurrency = String(
+              rateRoom?.Currency ??
+              (hotel.Price as Record<string, unknown>)?.CurrencyCode ??
+              params.currency ??
+              'INR'
+            )
+            return {
+              hotelCode: String(hotel.HotelCode ?? hotel.Id ?? ''),
+              hotelName: String(hotel.HotelName ?? hotel.Name ?? hotel.HotelInfo ?? 'Hotel'),
+              address: String(hotel.HotelAddress ?? hotel.Address ?? ''),
+              city: String(hotel.HotelCityName ?? hotel.CityName ?? iata),
+              countryCode: String(hotel.CountryCode ?? cityConfig.country),
+              rating: Number(hotel.StarRating ?? hotel.Star ?? hotel.Rating ?? 0),
+              minPrice: tboPrice,
+              currency: tboCurrency,
+              imageUrl: String(hotel.HotelPicture ?? hotel.ImageURL ?? '') || undefined,
+              amenities: Array.isArray(hotel.Facilities) ? hotel.Facilities as string[] : [],
+              latitude: hotel.Latitude as number | undefined,
+              longitude: hotel.Longitude as number | undefined,
+              refundable: Boolean(hotel.IsRefundable ?? rateRoom?.IsRefundable ?? false),
+              cancellationPolicy: String(hotel.CancellationPolicy ?? rateRoom?.CancellationPolicy ?? 'Standard cancellation applies'),
+            }
+          })
 
-          console.log(`[TBO Hotel] Live results: ${hotels.length} hotels for ${iata}`)
-          return {
-            hotels,
-            totalCount: hotels.length,
-            searchId: String(data.TraceId ?? Date.now()),
-            timestamp: new Date().toISOString(),
+          const validHotels = hotels.filter(h => h.hotelName !== 'Hotel' || h.minPrice > 0)
+          const finalHotels = validHotels.length > 0 ? validHotels : hotels.filter(h => h.minPrice > 0)
+
+          if (finalHotels.length > 0) {
+            console.log(`[TBO Hotel] Live results: ${finalHotels.length} hotels for ${iata}`)
+            return {
+              hotels: finalHotels,
+              totalCount: finalHotels.length,
+              searchId: String(data.TraceId ?? Date.now()),
+              timestamp: new Date().toISOString(),
+            }
           }
+
+          console.warn(`[TBO Hotel] Live search returned unparseable hotel data for ${iata}. Using fallback.`)
         }
 
         console.warn(`[TBO Hotel] Live search returned no hotels (Status: ${statusCode}). Using fallback.`)
