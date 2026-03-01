@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -22,7 +22,7 @@ import type {
   ExplainableFactor,
 } from '@/types'
 
-// ─── Types (local to this page) ──────────────────────────
+// ─── Types ────────────────────────────────────────────────
 
 interface FactorBreakdown {
   name: string
@@ -47,7 +47,91 @@ interface RiskResult {
   insuranceRecommendation: { recommended: boolean; reason: string }
 }
 
-// ─── Risk meter component ────────────────────────────────
+interface FlightLookupData {
+  flightNumber: string
+  airline: string
+  airlineIata: string
+  status: string
+  aircraft: string
+  origin: { iata: string; name: string; city: string; country: string }
+  destination: { iata: string; name: string; city: string; country: string }
+  scheduledDeparture: string
+  scheduledArrival: string
+  revisedDeparture: string | null
+  terminal: string | null
+  distanceKm: number
+}
+
+interface TBOFlight {
+  airline: string
+  airlineCode: string
+  flightNumber: string
+  origin: string
+  destination: string
+  departureTime: string
+  arrivalTime: string
+  duration: number
+  price: number
+  currency: string
+  stops: number
+  isRefundable: boolean
+  resultIndex: string
+  traceId?: string
+  riskScore?: number
+  riskLevel?: string
+}
+
+// ─── Helpers ──────────────────────────────────────────────
+
+function formatTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  } catch { return iso }
+}
+
+function formatDuration(mins: number): string {
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return h > 0 ? `${h}h ${m}m` : `${m}m`
+}
+
+function todayISO(): string {
+  return new Date().toISOString().split('T')[0]
+}
+
+function tomorrowISO(): string {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  return d.toISOString().split('T')[0]
+}
+
+const STATUS_CONFIG: Record<string, { color: string; dot: string; label: string }> = {
+  'scheduled':  { color: 'bg-blue-500/15 text-blue-400',    dot: 'bg-blue-400',    label: 'Scheduled' },
+  'active':     { color: 'bg-emerald-500/15 text-emerald-400', dot: 'bg-emerald-400', label: 'In Flight' },
+  'en-route':   { color: 'bg-emerald-500/15 text-emerald-400', dot: 'bg-emerald-400', label: 'En Route' },
+  'landed':     { color: 'bg-neutral-700 text-neutral-300',  dot: 'bg-neutral-400', label: 'Landed' },
+  'cancelled':  { color: 'bg-red-500/15 text-red-400',       dot: 'bg-red-400',     label: 'Cancelled' },
+  'delayed':    { color: 'bg-amber-500/15 text-amber-400',   dot: 'bg-amber-400',   label: 'Delayed' },
+}
+
+function statusBadge(status: string) {
+  const key = status.toLowerCase().replace(/[-\s]/g, '')
+  const cfg = STATUS_CONFIG[key] ?? STATUS_CONFIG['scheduled']
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium', cfg.color)}>
+      <span className={cn('h-1.5 w-1.5 rounded-full', cfg.dot)} />
+      {cfg.label}
+    </span>
+  )
+}
+
+function riskBadge(score: number) {
+  if (score >= 70) return <Badge variant="danger">{score} High Risk</Badge>
+  if (score >= 40) return <Badge variant="warning">{score} Moderate</Badge>
+  return <Badge variant="success">{score} Low Risk</Badge>
+}
+
+// ─── Sub-components ──────────────────────────────────────
 
 function RiskMeter({ score }: { score: number }) {
   const color = score >= 70 ? 'text-red-400' : score >= 40 ? 'text-amber-400' : 'text-emerald-400'
@@ -78,8 +162,6 @@ function RiskMeter({ score }: { score: number }) {
   )
 }
 
-// ─── Factor bar component ────────────────────────────────
-
 function FactorBar({ factor }: { factor: FactorBreakdown }) {
   const pct = Math.round((factor.score / factor.maxScore) * 100)
   const barColor = pct >= 70 ? 'bg-red-400' : pct >= 40 ? 'bg-amber-400' : 'bg-emerald-400'
@@ -95,43 +177,125 @@ function FactorBar({ factor }: { factor: FactorBreakdown }) {
           <div className="flex items-center gap-2">
             <p className="text-sm font-semibold text-neutral-100">{factor.name}</p>
             {factor.category === 'supplementary' && (
-              <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-400">
-                Enhanced
-              </span>
+              <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-medium text-violet-400">Enhanced</span>
             )}
           </div>
-          <span className={cn('text-xs font-bold', scoreColor)}>
-            {factor.score}/{factor.maxScore}
-          </span>
+          <span className={cn('text-xs font-bold', scoreColor)}>{factor.score}/{factor.maxScore}</span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-neutral-400">{factor.description}</p>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-800">
-          <div
-            className={cn('h-full rounded-full transition-all duration-500', barColor)}
-            style={{ width: `${pct}%` }}
-          />
+          <div className={cn('h-full rounded-full transition-all duration-500', barColor)} style={{ width: `${pct}%` }} />
         </div>
       </div>
     </div>
   )
 }
 
-// ─── Main page ───────────────────────────────────────────
+// ─── TBO Flight Card ──────────────────────────────────────
+
+function TBOFlightCard({
+  flight,
+  onAnalyze,
+  analyzing,
+}: {
+  flight: TBOFlight
+  onAnalyze: (f: TBOFlight) => void
+  analyzing: boolean
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-neutral-800 bg-neutral-800/50 p-4 transition-all hover:border-neutral-700 sm:flex-row sm:items-center sm:gap-6">
+      {/* Airline + flight number */}
+      <div className="min-w-[120px]">
+        <p className="text-xs text-neutral-500">{flight.airlineCode}</p>
+        <p className="text-sm font-bold text-neutral-100">{flight.airline}</p>
+        <p className="text-xs font-mono text-indigo-400">{flight.flightNumber}</p>
+      </div>
+
+      {/* Route + times */}
+      <div className="flex flex-1 items-center gap-3">
+        <div className="text-center">
+          <p className="text-lg font-bold text-neutral-100">{formatTime(flight.departureTime)}</p>
+          <p className="text-xs text-neutral-500">{flight.origin}</p>
+        </div>
+        <div className="flex flex-1 flex-col items-center gap-1">
+          <p className="text-[10px] text-neutral-500">{formatDuration(flight.duration)}</p>
+          <div className="relative h-px w-full bg-neutral-700">
+            <div className="absolute inset-0 flex items-center justify-center">
+              {flight.stops === 0
+                ? <span className="rounded-full bg-neutral-900 px-1.5 text-[9px] text-neutral-500">direct</span>
+                : <span className="rounded-full bg-amber-500/20 px-1.5 text-[9px] text-amber-400">{flight.stops} stop</span>
+              }
+            </div>
+          </div>
+        </div>
+        <div className="text-center">
+          <p className="text-lg font-bold text-neutral-100">{formatTime(flight.arrivalTime)}</p>
+          <p className="text-xs text-neutral-500">{flight.destination}</p>
+        </div>
+      </div>
+
+      {/* Price */}
+      <div className="min-w-[80px] text-right">
+        <p className="text-lg font-bold text-neutral-100">
+          {flight.currency === 'INR' ? '₹' : flight.currency + ' '}
+          {flight.price.toLocaleString()}
+        </p>
+        <p className="text-[10px] text-neutral-500">{flight.isRefundable ? 'refundable' : 'non-refund'}</p>
+      </div>
+
+      {/* Risk badge */}
+      <div className="min-w-[110px] text-center">
+        {flight.riskScore !== undefined
+          ? riskBadge(flight.riskScore)
+          : <span className="text-xs text-neutral-600">—</span>
+        }
+      </div>
+
+      {/* Analyze button */}
+      <button
+        onClick={() => onAnalyze(flight)}
+        disabled={analyzing}
+        className="whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+      >
+        {analyzing ? 'Analyzing…' : 'Deep Analysis'}
+      </button>
+    </div>
+  )
+}
+
+// ─── Main Page ────────────────────────────────────────────
 
 export default function FlightIntelligencePage() {
-  const [origin, setOrigin] = useState('DXB')
-  const [destination, setDestination] = useState('DEL')
-  const [flightDate, setFlightDate] = useState('2026-03-02')
-  const [flightNumber, setFlightNumber] = useState('EK203')
-  const [durationMinutes, setDurationMinutes] = useState(210)
-  const [layoverMinutes, setLayoverMinutes] = useState(0)
-  const [isRedEye, setIsRedEye] = useState(false)
-  const [refundability, setRefundability] = useState<'full' | 'partial' | 'none'>('partial')
-  const [showAdvanced, setShowAdvanced] = useState(false)
+  // Tab state
+  const [mode, setMode] = useState<'flight' | 'route'>('flight')
 
+  // Flight number mode
+  const [flightInput, setFlightInput] = useState('')
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupData, setLookupData] = useState<FlightLookupData | null>(null)
+  const [lookupError, setLookupError] = useState<string | null>(null)
+
+  // Route search mode
+  const [origin, setOrigin] = useState('DEL')
+  const [destination, setDestination] = useState('DXB')
+  const [flightDate, setFlightDate] = useState(tomorrowISO())
+  const [tboLoading, setTboLoading] = useState(false)
+  const [tboFlights, setTboFlights] = useState<TBOFlight[]>([])
+  const [tboError, setTboError] = useState<string | null>(null)
+  const [tboMessage, setTboMessage] = useState('')
+
+  // Risk analysis (shared)
+  const [analyzeTarget, setAnalyzeTarget] = useState<{
+    flightNumber: string
+    origin: string
+    destination: string
+    durationMinutes: number
+    refundability: 'full' | 'partial' | 'none'
+    isRedEye: boolean
+  } | null>(null)
   const [result, setResult] = useState<RiskResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
   const [confidence, setConfidence] = useState<TripConfidenceResult | null>(null)
   const [intel, setIntel] = useState<{
@@ -141,67 +305,123 @@ export default function FlightIntelligencePage() {
     arrival: ArrivalReadinessResult
     explainableFactors: ExplainableFactor[]
   } | null>(null)
-  const [prevScore, setPrevScore] = useState<number>(0)
+  const [prevScore, setPrevScore] = useState(0)
 
-  // Auto-fill state from flight number lookup
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [flightInfo, setFlightInfo] = useState<{
-    airline: string
-    status: string
-    aircraft: string
-  } | null>(null)
+  // ── Flight number lookup ──────────────────────────────
 
-  async function lookupFlight(num: string) {
-    if (!num.trim()) return
+  const handleFlightLookup = useCallback(async () => {
+    if (!flightInput.trim()) return
+    const num = flightInput.trim().toUpperCase()
     setLookupLoading(true)
-    setFlightInfo(null)
+    setLookupError(null)
+    setLookupData(null)
+    setResult(null)
+    setIntel(null)
+    setConfidence(null)
+
     try {
-      const res = await fetch(`/api/lookup-flight?number=${encodeURIComponent(num.trim())}`)
-      if (!res.ok) return
-      const data = await res.json()
-      if (data.origin?.iata) setOrigin(data.origin.iata)
-      if (data.destination?.iata) setDestination(data.destination.iata)
-      setFlightInfo({
-        airline: data.airline ?? '',
-        status: data.status ?? '',
-        aircraft: data.aircraft ?? '',
+      const res = await fetch(`/api/lookup-flight?number=${encodeURIComponent(num)}`)
+      const json = await res.json()
+
+      if (!json.success || !json.data) {
+        setLookupError(json.error ?? 'Flight not found. Try a different flight number.')
+        return
+      }
+
+      const d = json.data as FlightLookupData
+      setLookupData(d)
+
+      // Auto-run risk analysis after lookup
+      await runAnalysis({
+        flightNumber: d.flightNumber,
+        origin: d.origin.iata,
+        destination: d.destination.iata,
+        durationMinutes: d.distanceKm > 0 ? Math.round(d.distanceKm / 10) : 210,
+        refundability: 'partial',
+        isRedEye: false,
       })
     } catch {
-      // Ignore lookup failures — user can enter origin/dest manually
+      setLookupError('Unable to look up flight. Check your connection and try again.')
     } finally {
       setLookupLoading(false)
     }
-  }
+  }, [flightInput])
 
-  async function handleAnalyze() {
-    setLoading(true)
-    setError(null)
+  // ── Route search via TBO ──────────────────────────────
+
+  const handleRouteSearch = useCallback(async () => {
+    if (!origin || !destination || !flightDate) return
+    setTboLoading(true)
+    setTboError(null)
+    setTboFlights([])
+    setTboMessage('')
     setResult(null)
-    setSavedMsg(null)
-    setConfidence(null)
     setIntel(null)
+    setConfidence(null)
+
+    try {
+      const res = await fetch('/api/tbo-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin, destination, date: flightDate }),
+      })
+      const json = await res.json()
+
+      if (!json.success) {
+        setTboError(json.error ?? 'Search failed. Please try again.')
+        return
+      }
+
+      const flights: TBOFlight[] = (json.data.flights ?? []).map((f: TBOFlight & { riskScore?: number; riskLevel?: string }) => ({
+        ...f,
+        riskScore: f.riskScore,
+        riskLevel: f.riskLevel,
+      }))
+
+      setTboFlights(flights)
+      setTboMessage(json.data.message ?? '')
+    } catch {
+      setTboError('Unable to reach the search service. Please try again.')
+    } finally {
+      setTboLoading(false)
+    }
+  }, [origin, destination, flightDate])
+
+  // ── Run risk analysis ─────────────────────────────────
+
+  const runAnalysis = useCallback(async (target: {
+    flightNumber: string
+    origin: string
+    destination: string
+    durationMinutes: number
+    refundability: 'full' | 'partial' | 'none'
+    isRedEye: boolean
+  }) => {
+    setAnalyzeTarget(target)
+    setAnalyzing(true)
+    setAnalyzeError(null)
+    setResult(null)
+    setIntel(null)
+    setConfidence(null)
+    setSavedMsg(null)
 
     try {
       const res = await fetch('/api/flight-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          origin,
-          destination,
-          flightNumber,
-          refundability,
-          durationMinutes,
-          layoverMinutes,
-          isRedEye,
+          origin: target.origin,
+          destination: target.destination,
+          flightNumber: target.flightNumber,
+          refundability: target.refundability,
+          durationMinutes: target.durationMinutes,
+          layoverMinutes: 0,
+          isRedEye: target.isRedEye,
         }),
       })
 
       const json = await res.json()
-
-      if (!json.success) {
-        setError(json.error ?? 'Analysis failed')
-        return
-      }
+      if (!json.success) { setAnalyzeError(json.error ?? 'Analysis failed'); return }
 
       const a = json.data.riskAssessment
       setResult({
@@ -218,7 +438,6 @@ export default function FlightIntelligencePage() {
         insuranceRecommendation: a.insuranceRecommendation,
       })
 
-      // Fetch full intelligence report
       try {
         const intelRes = await fetch('/api/intelligence', {
           method: 'POST',
@@ -226,8 +445,8 @@ export default function FlightIntelligencePage() {
           body: JSON.stringify({
             flightRiskScore: a.overallScore,
             congestionScore: Math.round((a.congestionMultiplier - 1) * 50),
-            layoverMinutes,
-            refundability,
+            layoverMinutes: 0,
+            refundability: target.refundability,
             destinationSafetyScore: 70,
             transportReliability: 65,
             arrivalHour: 14,
@@ -248,287 +467,447 @@ export default function FlightIntelligencePage() {
           })
         }
         setPrevScore(a.overallScore)
-      } catch {
-        // Intelligence is supplementary — don't block main results
-      }
+      } catch { /* supplementary */ }
     } catch {
-      setError('Unable to reach the analysis service. Please try again.')
+      setAnalyzeError('Unable to reach the analysis service. Please try again.')
     } finally {
-      setLoading(false)
+      setAnalyzing(false)
     }
-  }
+  }, [prevScore])
+
+  const handleTBOAnalyze = useCallback((flight: TBOFlight) => {
+    runAnalysis({
+      flightNumber: flight.flightNumber,
+      origin: flight.origin,
+      destination: flight.destination,
+      durationMinutes: flight.duration,
+      refundability: flight.isRefundable ? 'full' : 'none',
+      isRedEye: false,
+    })
+  }, [runAnalysis])
 
   async function handleSaveTrip() {
-    if (!result) return
+    if (!result || !analyzeTarget) return
     setSavedMsg(null)
-
     try {
       const res = await fetch('/api/saved-trips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          flightNumber,
-          origin,
-          destination,
+          flightNumber: analyzeTarget.flightNumber,
+          origin: analyzeTarget.origin,
+          destination: analyzeTarget.destination,
           date: flightDate,
           riskScore: result.overallScore,
           riskLevel: result.riskLevel,
-          airline: flightNumber.slice(0, 2),
+          airline: analyzeTarget.flightNumber.slice(0, 2),
         }),
       })
       const json = await res.json()
-      if (json.success) {
-        setSavedMsg('Trip saved to your history.')
-      }
-    } catch {
-      // silent fail for save
-    }
+      if (json.success) setSavedMsg('Trip saved to your history.')
+    } catch { /* silent */ }
   }
+
+  // ─────────────────────────────────────────────────────
 
   return (
     <div className="space-y-8">
+
       {/* Page header */}
       <div>
         <h1 className="text-heading font-bold text-neutral-100">Flight Intelligence</h1>
         <p className="mt-1.5 text-body text-neutral-400">
-          Analyze any flight for real-time risk, delay probability, and AI-powered recommendations.
+          Real-time flight data from TBO + AeroDataBox — with AI-powered risk analysis that goes beyond basic tracking.
         </p>
       </div>
 
-      {/* Search form */}
+      {/* ── Search card ── */}
       <Card variant="default">
-        <CardHeader>
-          <CardTitle>Analyze a flight</CardTitle>
-          <CardDescription>Enter your flight details to get an instant risk assessment.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1.5">
-              <label htmlFor="flight-number" className="block text-detail font-medium text-neutral-300">
-                Flight number
-                {lookupLoading && <span className="ml-2 text-[10px] text-indigo-400 animate-pulse">Looking up…</span>}
-              </label>
-              <input
-                id="flight-number"
-                className="input"
-                value={flightNumber}
-                onChange={e => setFlightNumber(e.target.value)}
-                onBlur={e => lookupFlight(e.target.value)}
-                placeholder="e.g. EK203"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="fi-origin" className="block text-detail font-medium text-neutral-300">Origin</label>
-              <input id="fi-origin" className="input" value={origin} onChange={e => setOrigin(e.target.value.toUpperCase())} maxLength={3} placeholder="DXB" />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="fi-destination" className="block text-detail font-medium text-neutral-300">Destination</label>
-              <input id="fi-destination" className="input" value={destination} onChange={e => setDestination(e.target.value.toUpperCase())} maxLength={3} placeholder="DEL" />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="fi-date" className="block text-sm font-medium text-neutral-300">Date</label>
-              <input id="fi-date" type="date" className="input" value={flightDate} onChange={e => setFlightDate(e.target.value)} />
-            </div>
-          </div>
-
-          {/* Auto-filled flight info chip */}
-          {flightInfo && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {flightInfo.airline && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-400">
-                  ✈️ {flightInfo.airline}
-                </span>
-              )}
-              {flightInfo.aircraft && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-800 px-3 py-1 text-xs text-neutral-400">
-                  {flightInfo.aircraft}
-                </span>
-              )}
-              {flightInfo.status && (
-                <span className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium',
-                  flightInfo.status.toLowerCase().includes('cancel')
-                    ? 'bg-red-500/15 text-red-400'
-                    : flightInfo.status.toLowerCase().includes('delay')
-                    ? 'bg-amber-500/15 text-amber-400'
-                    : 'bg-emerald-500/15 text-emerald-400',
-                )}>
-                  {flightInfo.status}
-                </span>
-              )}
-              <span className="inline-flex items-center text-[10px] text-neutral-600">
-                auto-filled from AeroDataBox
-              </span>
-            </div>
-          )}
-
-          {/* Advanced options toggle */}
+        {/* Tabs */}
+        <div className="flex border-b border-neutral-800">
           <button
-            onClick={() => setShowAdvanced(!showAdvanced)}
-            className="mt-4 flex items-center gap-1.5 text-xs font-medium text-indigo-400 hover:text-brand-700 transition-colors"
+            onClick={() => { setMode('flight'); setResult(null); setIntel(null); setLookupData(null); setLookupError(null) }}
+            className={cn(
+              'flex items-center gap-2 px-6 py-4 text-sm font-medium transition-colors',
+              mode === 'flight'
+                ? 'border-b-2 border-indigo-500 text-indigo-400'
+                : 'text-neutral-500 hover:text-neutral-300',
+            )}
           >
-            <svg className={cn('h-3.5 w-3.5 transition-transform', showAdvanced && 'rotate-90')} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
-            Enhanced analysis options
+            Track by Flight №
           </button>
+          <button
+            onClick={() => { setMode('route'); setResult(null); setIntel(null); setTboFlights([]); setTboError(null) }}
+            className={cn(
+              'flex items-center gap-2 px-6 py-4 text-sm font-medium transition-colors',
+              mode === 'route'
+                ? 'border-b-2 border-indigo-500 text-indigo-400'
+                : 'text-neutral-500 hover:text-neutral-300',
+            )}
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+            </svg>
+            Search Route + Compare
+          </button>
+        </div>
 
-          {showAdvanced && (
-            <div className="mt-3 grid grid-cols-1 gap-4 rounded-xl border border-neutral-800 bg-neutral-800 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1.5">
-                <label htmlFor="fi-duration" className="block text-detail font-medium text-neutral-300">Duration (min)</label>
-                <input id="fi-duration" type="number" className="input" value={durationMinutes} onChange={e => setDurationMinutes(Number(e.target.value))} min={0} />
+        <CardContent className="pt-6">
+
+          {/* ── Flight number mode ── */}
+          {mode === 'flight' && (
+            <div className="space-y-4">
+              <div>
+                <p className="mb-3 text-sm text-neutral-400">
+                  Enter any flight number — we'll pull live schedule data from AeroDataBox and run a full risk analysis instantly.
+                </p>
+                <div className="flex gap-3">
+                  <div className="flex-1">
+                    <input
+                      className="input w-full text-lg font-mono uppercase tracking-widest"
+                      placeholder="e.g. EK203, AI101, 6E2341"
+                      value={flightInput}
+                      onChange={e => setFlightInput(e.target.value.toUpperCase())}
+                      onKeyDown={e => { if (e.key === 'Enter') handleFlightLookup() }}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleFlightLookup}
+                    loading={lookupLoading || analyzing}
+                    size="md"
+                    className="whitespace-nowrap"
+                  >
+                    {lookupLoading ? 'Looking up…' : analyzing ? 'Analyzing…' : 'Analyze Risk'}
+                  </Button>
+                </div>
+                {lookupError && (
+                  <p className="mt-2 text-sm text-red-400">{lookupError}</p>
+                )}
               </div>
-              <div className="space-y-1.5">
-                <label htmlFor="fi-layover" className="block text-detail font-medium text-neutral-300">Layover (min)</label>
-                <input id="fi-layover" type="number" className="input" value={layoverMinutes} onChange={e => setLayoverMinutes(Number(e.target.value))} min={0} />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="fi-refund" className="block text-detail font-medium text-neutral-300">Refundability</label>
-                <select id="fi-refund" className="input" value={refundability} onChange={e => setRefundability(e.target.value as 'full' | 'partial' | 'none')}>
-                  <option value="full">Full refund</option>
-                  <option value="partial">Partial refund</option>
-                  <option value="none">Non-refundable</option>
-                </select>
-              </div>
-              <div className="flex items-end pb-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" className="h-4 w-4 rounded border-neutral-300 text-indigo-400 focus:ring-brand-500" checked={isRedEye} onChange={e => setIsRedEye(e.target.checked)} />
-                  <span className="text-detail font-medium text-neutral-300">Red-eye flight</span>
-                </label>
+
+              {/* Quick presets */}
+              <div className="flex flex-wrap gap-2">
+                <span className="self-center text-xs text-neutral-600">Try:</span>
+                {['EK203', 'AI101', '6E2341', 'BA178', 'SQ321', 'QR572'].map(f => (
+                  <button
+                    key={f}
+                    onClick={() => { setFlightInput(f); }}
+                    className="rounded-lg border border-neutral-700 bg-neutral-800/50 px-2.5 py-1 text-xs font-mono text-neutral-400 hover:border-indigo-600 hover:text-indigo-400 transition-colors"
+                  >
+                    {f}
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          <div className="mt-5 flex items-center gap-3">
-            <Button onClick={handleAnalyze} loading={loading} size="md">
-              Analyze flight
-            </Button>
-            {result && !loading && (
-              <span className="flex items-center gap-1.5 text-xs text-neutral-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                Analysis complete
-              </span>
-            )}
-          </div>
+          {/* ── Route search mode ── */}
+          {mode === 'route' && (
+            <div className="space-y-4">
+              <p className="text-sm text-neutral-400">
+                Search live fares from TBO's global inventory — every result gets an instant risk score powered by AeroDataBox + OpenWeather data.
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-neutral-400">Origin</label>
+                  <input
+                    className="input w-full font-mono uppercase text-sm"
+                    value={origin}
+                    onChange={e => setOrigin(e.target.value.toUpperCase())}
+                    maxLength={3}
+                    placeholder="DEL"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-neutral-400">Destination</label>
+                  <input
+                    className="input w-full font-mono uppercase text-sm"
+                    value={destination}
+                    onChange={e => setDestination(e.target.value.toUpperCase())}
+                    maxLength={3}
+                    placeholder="DXB"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-neutral-400">Date</label>
+                  <input
+                    type="date"
+                    className="input w-full text-sm"
+                    value={flightDate}
+                    min={todayISO()}
+                    onChange={e => setFlightDate(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-end">
+                  <Button onClick={handleRouteSearch} loading={tboLoading} size="md" className="w-full">
+                    {tboLoading ? 'Searching…' : 'Search Flights'}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Quick route presets */}
+              <div className="flex flex-wrap gap-2">
+                <span className="self-center text-xs text-neutral-600">Popular routes:</span>
+                {[
+                  { o: 'DEL', d: 'DXB', label: 'Delhi→Dubai' },
+                  { o: 'DXB', d: 'DEL', label: 'Dubai→Delhi' },
+                  { o: 'LHR', d: 'DEL', label: 'London→Delhi' },
+                  { o: 'DEL', d: 'BOM', label: 'Delhi→Mumbai' },
+                ].map(r => (
+                  <button
+                    key={r.o + r.d}
+                    onClick={() => { setOrigin(r.o); setDestination(r.d) }}
+                    className="rounded-lg border border-neutral-700 bg-neutral-800/50 px-2.5 py-1 text-xs text-neutral-400 hover:border-indigo-600 hover:text-indigo-400 transition-colors"
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Error */}
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-500/15 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      {/* Results */}
-      {result && !loading && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Risk score card */}
-          <Card variant="default" padding="lg">
-            <CardHeader>
-              <CardTitle>Overall Risk Score</CardTitle>
-              <CardDescription>{flightNumber} · {origin} → {destination}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <RiskMeter score={result.overallScore} />
-
-              {/* AI Recommendation */}
-              <div className={cn(
-                'mt-6 space-y-2 rounded-xl p-4',
-                result.overallScore >= 70 ? 'bg-red-500/15' : result.overallScore >= 40 ? 'bg-amber-500/15' : 'bg-emerald-500/15'
-              )}>
-                <p className={cn(
-                  'text-xs font-semibold',
-                  result.overallScore >= 70 ? 'text-red-700' : result.overallScore >= 40 ? 'text-amber-700' : 'text-emerald-700'
-                )}>
-                  AI Recommendation
-                </p>
-                <p className={cn(
-                  'text-sm',
-                  result.overallScore >= 70 ? 'text-red-400' : result.overallScore >= 40 ? 'text-amber-400' : 'text-emerald-400'
-                )}>
-                  {result.recommendation}
-                </p>
+      {/* ── Flight header (after lookup) ── */}
+      {lookupData && mode === 'flight' && (
+        <Card variant="default" padding="md">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              {/* Airline initial */}
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600/20 text-xl font-bold text-indigo-400">
+                {lookupData.airlineIata}
               </div>
-
-              {/* Insurance advice */}
-              {result.insuranceRecommendation && (
-                <div className="mt-4 rounded-xl border border-neutral-800 p-4">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm" aria-hidden="true">🛡️</span>
-                    <p className="text-xs font-semibold text-neutral-300">
-                      Insurance: {result.insuranceRecommendation.recommended ? 'Recommended' : 'Optional'}
-                    </p>
-                  </div>
-                  <p className="mt-1 text-xs text-neutral-400">{result.insuranceRecommendation.reason}</p>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-neutral-100">{lookupData.flightNumber}</h2>
+                  <span className="text-sm text-neutral-400">{lookupData.airline}</span>
+                  {lookupData.aircraft && (
+                    <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-[10px] text-neutral-500">
+                      {lookupData.aircraft}
+                    </span>
+                  )}
                 </div>
-              )}
-
-              {/* Congestion multiplier */}
-              {result.congestionMultiplier > 1 && (
-                <div className="mt-3 flex items-center gap-2 rounded-lg bg-violet-500/15 px-3 py-2 text-xs text-violet-700">
-                  <span aria-hidden="true">📡</span>
-                  Live congestion multiplier: ×{result.congestionMultiplier.toFixed(2)}
+                <div className="mt-1 flex items-center gap-2 text-sm text-neutral-300">
+                  <span className="font-mono font-semibold">{lookupData.origin.iata}</span>
+                  <span className="text-neutral-600">{lookupData.origin.city}</span>
+                  <svg className="h-3.5 w-3.5 text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                  </svg>
+                  <span className="font-mono font-semibold">{lookupData.destination.iata}</span>
+                  <span className="text-neutral-600">{lookupData.destination.city}</span>
                 </div>
-              )}
+              </div>
+            </div>
 
-              {/* Save button */}
-              <div className="mt-5 flex flex-col gap-2">
-                <Button variant="secondary" size="sm" onClick={handleSaveTrip}>
-                  Save to trip history
-                </Button>
-                {savedMsg && (
-                  <p className="text-xs text-emerald-400">{savedMsg}</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="text-center">
+                <p className="text-xs text-neutral-500">Departs</p>
+                <p className="font-mono text-sm font-semibold text-neutral-200">
+                  {lookupData.revisedDeparture ? (
+                    <>
+                      <span className="text-amber-400">{formatTime(lookupData.revisedDeparture)}</span>
+                      <span className="ml-1 text-xs line-through text-neutral-600">{formatTime(lookupData.scheduledDeparture)}</span>
+                    </>
+                  ) : formatTime(lookupData.scheduledDeparture)}
+                </p>
+                {lookupData.terminal && (
+                  <p className="text-[10px] text-neutral-600">Terminal {lookupData.terminal}</p>
                 )}
               </div>
-            </CardContent>
-          </Card>
-
-          {/* Risk factors */}
-          <div className="space-y-4 lg:col-span-2">
-            {/* Core factors */}
-            <h2 className="text-detail font-semibold text-neutral-300">Core risk factors</h2>
-            {result.factorBreakdown
-              .filter(f => f.category === 'core')
-              .map(factor => <FactorBar key={factor.name} factor={factor} />)}
-
-            {/* Enhanced factors */}
-            <h2 className="mt-6 text-detail font-semibold text-neutral-300">Enhanced analysis</h2>
-            {result.factorBreakdown
-              .filter(f => f.category === 'supplementary')
-              .map(factor => <FactorBar key={factor.name} factor={factor} />)}
-
-            {/* Quick stats */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { label: 'Refund Risk', value: result.refundabilityRisk, icon: '💳' },
-                { label: 'Layover Risk', value: result.layoverRisk, icon: '⏱️' },
-                { label: 'Fatigue', value: result.fatigueScore, icon: '😴' },
-                { label: 'Red-Eye', value: result.redEyePenalty, icon: '🌙' },
-              ].map(stat => (
-                <div key={stat.label} className="flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-800/70 p-3">
-                  <span className="text-lg" aria-hidden="true">{stat.icon}</span>
-                  <div>
-                    <p className="text-[10px] font-medium text-neutral-400 uppercase tracking-wider">{stat.label}</p>
-                    <p className={cn(
-                      'text-lg font-bold',
-                      stat.value >= 50 ? 'text-amber-400' : 'text-neutral-100'
-                    )}>
-                      {stat.value}
-                    </p>
-                  </div>
-                </div>
-              ))}
+              <div className="text-center">
+                <p className="text-xs text-neutral-500">Arrives</p>
+                <p className="font-mono text-sm font-semibold text-neutral-200">{formatTime(lookupData.scheduledArrival)}</p>
+              </div>
+              {statusBadge(lookupData.status)}
             </div>
           </div>
+          <p className="mt-3 text-[11px] text-neutral-600">Source: AeroDataBox · Times shown in local departure timezone</p>
+        </Card>
+      )}
+
+      {/* ── TBO route search results ── */}
+      {mode === 'route' && (tboError || tboFlights.length > 0) && (
+        <div className="space-y-3">
+          {tboError && (
+            <Card variant="outlined" padding="sm">
+              <p className="text-sm text-red-400">{tboError}</p>
+            </Card>
+          )}
+
+          {tboFlights.length > 0 && (
+            <>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-neutral-300">
+                  {tboFlights.length} flights found · {origin} → {destination} · {flightDate}
+                </h2>
+                {tboMessage && (
+                  <span className={cn(
+                    'text-xs',
+                    tboMessage.includes('high') ? 'text-amber-400' : 'text-neutral-500',
+                  )}>
+                    {tboMessage}
+                  </span>
+                )}
+              </div>
+
+              {/* Column headers */}
+              <div className="hidden sm:grid sm:grid-cols-[1fr_2fr_1fr_1fr_120px] gap-4 px-4 text-[10px] font-semibold uppercase tracking-widest text-neutral-600">
+                <span>Airline</span><span>Schedule</span><span>Price</span><span>Risk</span><span></span>
+              </div>
+
+              <div className="space-y-2">
+                {tboFlights.map((flight, i) => (
+                  <TBOFlightCard
+                    key={flight.resultIndex ?? i}
+                    flight={flight}
+                    onAnalyze={handleTBOAnalyze}
+                    analyzing={analyzing}
+                  />
+                ))}
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {/* ─── Confidence Score + What-If ─────────────── */}
-      {result && !loading && (
+      {/* ── Analysis in progress ── */}
+      {analyzing && (
+        <Card variant="default" padding="lg">
+          <div className="flex flex-col items-center justify-center gap-4 py-8">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+            <div className="text-center">
+              <p className="text-sm font-semibold text-neutral-200">Running risk analysis…</p>
+              <p className="mt-1 text-xs text-neutral-500">
+                Fetching AeroDataBox delay history · OpenWeather forecast · Groq AI insights
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* ── Analysis error ── */}
+      {analyzeError && (
+        <div className="rounded-xl border border-red-800 bg-red-500/10 p-4 text-sm text-red-400">
+          {analyzeError}
+        </div>
+      )}
+
+      {/* ── Risk results ── */}
+      {result && !analyzing && analyzeTarget && (
+        <>
+          {/* Context banner */}
+          <div className="rounded-xl bg-indigo-600/10 border border-indigo-500/20 px-4 py-3 flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-3 text-sm">
+              <span className="font-mono font-bold text-indigo-400">{analyzeTarget.flightNumber}</span>
+              <span className="text-neutral-400">{analyzeTarget.origin}</span>
+              <span className="text-neutral-600">→</span>
+              <span className="text-neutral-400">{analyzeTarget.destination}</span>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-neutral-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Live data · AeroDataBox + OpenWeather + Groq AI
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {/* Risk score card */}
+            <Card variant="default" padding="lg">
+              <CardHeader>
+                <CardTitle>Risk Score</CardTitle>
+                <CardDescription>
+                  {analyzeTarget.flightNumber} · {analyzeTarget.origin} → {analyzeTarget.destination}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <RiskMeter score={result.overallScore} />
+
+                <div className={cn(
+                  'mt-6 space-y-2 rounded-xl p-4',
+                  result.overallScore >= 70 ? 'bg-red-500/15' : result.overallScore >= 40 ? 'bg-amber-500/15' : 'bg-emerald-500/15',
+                )}>
+                  <p className={cn(
+                    'text-xs font-semibold',
+                    result.overallScore >= 70 ? 'text-red-400' : result.overallScore >= 40 ? 'text-amber-400' : 'text-emerald-400',
+                  )}>
+                    AI Recommendation
+                  </p>
+                  <p className={cn(
+                    'text-sm',
+                    result.overallScore >= 70 ? 'text-red-300' : result.overallScore >= 40 ? 'text-amber-300' : 'text-emerald-300',
+                  )}>
+                    {result.recommendation}
+                  </p>
+                </div>
+
+                {result.insuranceRecommendation && (
+                  <div className="mt-4 rounded-xl border border-neutral-800 p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm">🛡️</span>
+                      <p className="text-xs font-semibold text-neutral-300">
+                        Insurance: {result.insuranceRecommendation.recommended ? 'Recommended' : 'Optional'}
+                      </p>
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-400">{result.insuranceRecommendation.reason}</p>
+                  </div>
+                )}
+
+                {result.congestionMultiplier > 1 && (
+                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-violet-500/15 px-3 py-2 text-xs text-violet-400">
+                    <span>📡</span>
+                    Live congestion ×{result.congestionMultiplier.toFixed(2)}
+                  </div>
+                )}
+
+                <div className="mt-5 flex flex-col gap-2">
+                  <Button variant="secondary" size="sm" onClick={handleSaveTrip}>
+                    Save to trip history
+                  </Button>
+                  {savedMsg && <p className="text-xs text-emerald-400">{savedMsg}</p>}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Risk factors */}
+            <div className="space-y-4 lg:col-span-2">
+              <h2 className="text-detail font-semibold text-neutral-300">Core risk factors</h2>
+              {result.factorBreakdown.filter(f => f.category === 'core').map(factor => (
+                <FactorBar key={factor.name} factor={factor} />
+              ))}
+
+              <h2 className="mt-6 text-detail font-semibold text-neutral-300">Enhanced analysis</h2>
+              {result.factorBreakdown.filter(f => f.category === 'supplementary').map(factor => (
+                <FactorBar key={factor.name} factor={factor} />
+              ))}
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { label: 'Refund Risk', value: result.refundabilityRisk, icon: '💳' },
+                  { label: 'Layover Risk', value: result.layoverRisk, icon: '⏱️' },
+                  { label: 'Fatigue', value: result.fatigueScore, icon: '😴' },
+                  { label: 'Red-Eye', value: result.redEyePenalty, icon: '🌙' },
+                ].map(stat => (
+                  <div key={stat.label} className="flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-800/70 p-3">
+                    <span className="text-lg">{stat.icon}</span>
+                    <div>
+                      <p className="text-[10px] font-medium text-neutral-400 uppercase tracking-wider">{stat.label}</p>
+                      <p className={cn('text-lg font-bold', stat.value >= 50 ? 'text-amber-400' : 'text-neutral-100')}>
+                        {stat.value}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── Confidence + What-If ── */}
+      {result && !analyzing && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Trip Confidence */}
           {confidence && (
             <Card variant="default" padding="lg">
               <CardHeader>
@@ -536,13 +915,8 @@ export default function FlightIntelligencePage() {
                 <CardDescription>How confident should you feel about this trip?</CardDescription>
               </CardHeader>
               <CardContent>
-                <ConfidenceGauge
-                  score={confidence.confidenceScore}
-                  level={confidence.level}
-                  className="mb-5"
-                />
+                <ConfidenceGauge score={confidence.confidenceScore} level={confidence.level} className="mb-5" />
                 <p className="text-xs leading-relaxed text-neutral-400">{confidence.summary}</p>
-
                 <RiskBreakdownPanel
                   className="mt-5"
                   title="Confidence Breakdown"
@@ -551,8 +925,6 @@ export default function FlightIntelligencePage() {
               </CardContent>
             </Card>
           )}
-
-          {/* What-If Simulator */}
           <WhatIfSimulator
             baseFlightRisk={result.overallScore}
             baseCongestion={Math.round((result.congestionMultiplier - 1) * 50)}
@@ -561,32 +933,19 @@ export default function FlightIntelligencePage() {
         </div>
       )}
 
-      {/* ─── Full Intelligence Panel ──────────────── */}
-      {result && !loading && intel && (
+      {/* ── Full Intelligence Panel ── */}
+      {result && !analyzing && intel && (
         <div className="space-y-6">
           <h2 className="text-detail font-semibold text-neutral-300">Travel Intelligence</h2>
-
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Risk Drift */}
             <DriftIndicator drift={intel.drift} />
-
-            {/* Arrival Readiness */}
             <ArrivalReadinessCard arrival={intel.arrival} />
           </div>
-
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Recovery */}
             <RecoveryPanel recovery={intel.recovery} />
-
-            {/* Timeline */}
             <ConfidenceTimeline steps={intel.timeline} />
           </div>
-
-          {/* Explainable AI */}
-          <ExplainablePanel
-            factors={intel.explainableFactors}
-            title="How we calculated your scores"
-          />
+          <ExplainablePanel factors={intel.explainableFactors} title="How we calculated your scores" />
         </div>
       )}
     </div>
@@ -595,42 +954,12 @@ export default function FlightIntelligencePage() {
 
 // ─── Impact items builder ────────────────────────────────
 
-function buildImpactItems(
-  result: RiskResult,
-  confidence: TripConfidenceResult,
-): RiskImpactItem[] {
-  const items: RiskImpactItem[] = []
-
-  items.push({
-    label: 'Flight risk impact',
-    value: confidence.breakdown.flightRiskImpact,
-    type: result.overallScore >= 50 ? 'negative' : 'positive',
-    icon: '✈️',
-  })
-  items.push({
-    label: 'Congestion impact',
-    value: confidence.breakdown.congestionImpact,
-    type: result.congestionMultiplier > 1.1 ? 'negative' : 'positive',
-    icon: '📡',
-  })
-  items.push({
-    label: 'Layover impact',
-    value: confidence.breakdown.layoverImpact,
-    type: result.layoverRisk >= 40 ? 'negative' : 'positive',
-    icon: '⏱️',
-  })
-  items.push({
-    label: 'Refundability bonus',
-    value: confidence.breakdown.refundabilityBonus,
-    type: 'positive',
-    icon: '💳',
-  })
-  items.push({
-    label: 'Destination safety',
-    value: confidence.breakdown.destinationImpact,
-    type: confidence.breakdown.destinationImpact >= 15 ? 'positive' : 'negative',
-    icon: '🗺️',
-  })
-
-  return items
+function buildImpactItems(result: RiskResult, confidence: TripConfidenceResult): RiskImpactItem[] {
+  return [
+    { label: 'Flight risk impact', value: confidence.breakdown.flightRiskImpact, type: result.overallScore >= 50 ? 'negative' : 'positive', icon: '✈️' },
+    { label: 'Congestion impact', value: confidence.breakdown.congestionImpact, type: result.congestionMultiplier > 1.1 ? 'negative' : 'positive', icon: '📡' },
+    { label: 'Layover impact', value: confidence.breakdown.layoverImpact, type: result.layoverRisk >= 40 ? 'negative' : 'positive', icon: '⏱️' },
+    { label: 'Refundability bonus', value: confidence.breakdown.refundabilityBonus, type: 'positive', icon: '💳' },
+    { label: 'Destination safety', value: confidence.breakdown.destinationImpact, type: confidence.breakdown.destinationImpact >= 15 ? 'positive' : 'negative', icon: '🗺️' },
+  ]
 }
