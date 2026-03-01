@@ -34,7 +34,7 @@ export function Footer() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                 </svg>
               </div>
-              <span className="text-detail font-bold text-neutral-100 tracking-tight">TravelGuardian AI</span>
+              <span className="text-detail font-bold text-neutral-100 tracking-tight">FlightRiskRadar</span>
             </Link>
             <p className="mt-4 max-w-xs text-body leading-relaxed text-neutral-400">
               AI-powered travel intelligence that gives you confidence in every journey, from booking to arrival.
@@ -84,7 +84,7 @@ export function Footer() {
 
         <div className="mt-14 flex flex-col items-center justify-between gap-4 border-t border-neutral-800 pt-8 sm:flex-row">
           <p className="text-xs text-neutral-500">
-            © {new Date().getFullYear()} TravelGuardian AI, Inc. All rights reserved.
+            © {new Date().getFullYear()} FlightRiskRadar, Inc. All rights reserved.
           </p>
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400 ring-1 ring-inset ring-emerald-500/25">

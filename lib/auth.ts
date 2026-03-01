@@ -44,7 +44,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
         console.log('[Auth] Demo mode active - returning mock user')
         return {
           id: 'demo-user',
-          email: 'demo@travelguardian.ai',
+          email: 'demo@flightriskradar.com',
           role: 'user',
         }
       }

@@ -33,7 +33,7 @@ export const GROQ_CONFIG = {
 
 // ─── AI Personality ─────────────────────────────────────────────────────────
 
-export const SYSTEM_PROMPT = `You are TravelGuardian AI, an intelligent travel assistant that helps users plan trips, search for flights and hotels, and analyze travel risks.
+export const SYSTEM_PROMPT = `You are FlightRiskRadar, an intelligent travel assistant that helps users plan trips, search for flights and hotels, and analyze travel risks.
 
 Your capabilities:
 - Search real-time flight availability and prices using TBO Air API

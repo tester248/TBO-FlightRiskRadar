@@ -37,7 +37,7 @@ export function PublicNavbar({ transparent = false }: PublicNavbarProps) {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
             </svg>
           </div>
-          <span className="text-detail font-bold text-neutral-100 tracking-tight">TravelGuardian</span>
+          <span className="text-detail font-bold text-neutral-100 tracking-tight">FlightRiskRadar</span>
         </Link>
 
         {/* Desktop links */}

@@ -10,18 +10,18 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    template: '%s | TravelGuardian AI',
-    default: 'TravelGuardian AI — AI-Powered Travel Intelligence',
+    template: '%s | FlightRiskRadar',
+    default: 'FlightRiskRadar — AI-Powered Travel Intelligence',
   },
   description:
     'Protect every journey with real-time flight risk analysis, destination insights, and 24/7 AI travel support. The intelligent layer every traveler needs.',
   keywords: ['flight intelligence', 'travel risk', 'AI travel', 'flight delay prediction', 'travel safety'],
-  authors: [{ name: 'TravelGuardian AI' }],
+  authors: [{ name: 'FlightRiskRadar' }],
   openGraph: {
-    title: 'TravelGuardian AI',
+    title: 'FlightRiskRadar',
     description: 'AI-powered travel intelligence that gives you confidence in every journey.',
     type: 'website',
-    url: 'https://travelguardian.ai',
+    url: 'https://flightriskradar.com',
   },
 }
 

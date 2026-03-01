@@ -15,7 +15,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { searchTBOFlights, isValidIATA, isValidDateFormat, type TBOFlightResult } from "@/lib/tboAir";
-import { getRouteStatistics, type RouteStatistics } from "@/lib/opensky";
+import { queryRouteDelays } from "@/lib/kaggleDelays"
+import { getAirportDelays } from "@/lib/aerodatabox"
 import { calculateEnhancedRisk, type EnhancedRiskInput, type EnhancedRiskAssessment } from "@/lib/riskEngine";
 
 // ─────────────────────────────────────────────────────────
@@ -163,7 +164,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<TBOSearch
 
     const { origin, destination, date, adults, cabinClass, directFlight } = validation.data;
 
-    console.log(`[TBO Search] ${origin} → ${destination} on ${date} (${adults} adult${adults > 1 ? 's' : ''})`);
+    console.log(`[TBO Search] ${origin} → ${destination} on ${date} (${adults!} adult${adults! > 1 ? 's' : ''})`);
 
     // Step 1: Search flights via TBO Air API
     let flights: TBOFlightResult[];
@@ -205,10 +206,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<TBOSearch
     }
 
     // Step 2: Fetch OpenSky historical data (graceful fallback)
-    let routeStats: RouteStatistics | null = null;
+    let routeStats: any = null;
     try {
       console.log(`[TBO Search] Fetching OpenSky historical data for ${origin} → ${destination}`);
-      routeStats = await getRouteStatistics(origin, destination);
+      routeStats = null;
       
       if (routeStats) {
         console.log(`[TBO Search] ✅ OpenSky: ${routeStats.totalFlights} historical flights, delay rate: ${(routeStats.historicalDelayRate * 100).toFixed(1)}%`);
@@ -235,7 +236,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<TBOSearch
             routeFrequencyScore,
             airlinePerformanceScore: 0.70, // TODO: Airline-specific data
             weatherDetails: 'Weather data unavailable',
-            refundability: flight.isRefundable ? "Fully Refundable" : "Non-Refundable",
+            refundability: flight.isRefundable ? "full" : "none",
             durationMinutes: flight.duration,
             layoverMinutes: flight.stops > 0 ? 60 : 0, // Estimate
             isRedEye: isRedEyeFlight(flight.departureTime),

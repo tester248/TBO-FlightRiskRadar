@@ -48,7 +48,7 @@ CREATE TRIGGER update_users_updated_at
 -- Password hash for 'demo1234' generated with bcrypt cost 10
 INSERT INTO users (email, password_hash, role)
 VALUES (
-  'demo@travelguardian.ai',
+  'demo@flightriskradar.com',
   '$2b$10$qJYW8yKxDHZQZLx5vGxfxOjU9K.WH6Vt7xqHHVQZz/E1Y5jGEJm8.',
   'user'
 )

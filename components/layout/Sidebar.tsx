@@ -136,7 +136,7 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
             </svg>
           </div>
           {!collapsed && (
-            <span className="text-detail font-bold text-neutral-100 tracking-tight">TravelGuardian</span>
+            <span className="text-detail font-bold text-neutral-100 tracking-tight">FlightRiskRadar</span>
           )}
         </Link>
         {!collapsed && onClose && (

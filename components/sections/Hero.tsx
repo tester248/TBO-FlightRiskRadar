@@ -34,7 +34,7 @@ export function Hero() {
 
           {/* Subheadline */}
           <p className="mx-auto mt-6 max-w-xl text-body-lg text-neutral-400 animate-slideUp [animation-delay:100ms]">
-            TravelGuardian AI analyzes thousands of signals in real time — weather, delays,
+            FlightRiskRadar analyzes thousands of signals in real time — weather, delays,
             airport congestion, and more — so you always know what&apos;s ahead.
           </p>
 
@@ -86,7 +86,7 @@ export function Hero() {
                 </div>
                 <div className="mx-auto flex h-6 w-64 items-center justify-center rounded-md bg-neutral-700/40 text-micro text-neutral-500">
                   <svg className="mr-1.5 h-2.5 w-2.5 text-emerald-400" fill="currentColor" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" /></svg>
-                  app.travelguardian.ai/dashboard
+                  app.flightriskradar.com/dashboard
                 </div>
               </div>
 

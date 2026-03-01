@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { Sidebar } from './Sidebar'
 import { cn } from '@/lib/utils'
-import { ChatInterface, ChatButton } from '@/components/chat/ChatInterface'
 
 interface DashboardTopbarProps {
   onMenuClick: () => void
@@ -120,9 +119,7 @@ export function DashboardLayoutClient({ children, pageTitle }: DashboardLayoutPr
         </main>
       </div>
 
-      {/* AI Chat Interface */}
-      <ChatButton onClick={() => setChatOpen(true)} />
-      <ChatInterface isOpen={chatOpen} onClose={() => setChatOpen(false)} />
+      {/* AI Chat Interface Removed from here, moved to main dashboard */}
     </div>
   )
 }

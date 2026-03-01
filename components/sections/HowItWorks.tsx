@@ -5,7 +5,7 @@ const steps = [
     number: '01',
     title: 'Connect your itinerary',
     description:
-      'Paste a flight number, forward a booking confirmation, or link your travel inbox. TravelGuardian ingests your trip automatically.',
+      'Paste a flight number, forward a booking confirmation, or link your travel inbox. FlightRiskRadar ingests your trip automatically.',
     visual: (
       <div className="flex flex-col gap-2 rounded-xl border border-neutral-700 bg-neutral-800/70 p-4 shadow-soft">
         <div className="flex items-center gap-3">

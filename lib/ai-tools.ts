@@ -1,7 +1,10 @@
 import type { ChatCompletionTool } from 'groq-sdk/resources/chat/completions'
 import { searchTBOFlights, type TBOFlightSearchParams } from '@/lib/tboAir'
-import { getRouteStatistics } from '@/lib/opensky'
+import { queryRouteDelays } from '@/lib/kaggleDelays'
+import { getAirportDelays } from '@/lib/aerodatabox'
 import { calculateEnhancedRisk } from '@/lib/riskEngine'
+import { getAirportWeather, calculateWeatherRisk, isOpenWeatherAvailable } from '@/lib/openweather'
+import { searchHotels, isTBOHotelAvailable } from '@/lib/tboHotel'
 
 // ─── AI Tool Definitions ────────────────────────────────────────────────────
 
@@ -177,7 +180,7 @@ async function executeSearchFlights(args: Record<string, unknown>) {
     destination: String(args.destination || '').toUpperCase(),
     date: String(args.date || ''),
     adults: Number(args.adults || 1),
-    cabinClass: (args.cabinClass as 'Economy' | 'Business' | 'First') || 'Economy',
+    cabinClass: (args.cabinClass === 'Business' ? 3 : args.cabinClass === 'First' ? 4 : 1) as 1 | 2 | 3 | 4,
   }
 
   // Search TBO flights
@@ -190,12 +193,19 @@ async function executeSearchFlights(args: Record<string, unknown>) {
     }
   }
 
+  // Get historical Kaggle data
+  const stats = await queryRouteDelays({ origin: params.origin, destination: params.destination })
+  
+  // Get live airport delays
+  const liveDelays = await getAirportDelays([params.origin, params.destination])
+  const originDelay = liveDelays?.delays.find(d => d.iata === params.origin)
+  const destDelay = liveDelays?.delays.find(d => d.iata === params.destination)
+  
+  const currentDepartureDelayObj = originDelay?.departures || { averageDelayMinutes: 0 }
+
   // Enhance with risk scores
   const flightsWithRisk = await Promise.all(
     flights.slice(0, 8).map(async (flight) => {
-      // Get route statistics from OpenSky
-      const routeStats = await getRouteStatistics(params.origin, params.destination)
-
       // Calculate risk score
       const riskInput = {
         flightNumber: flight.flightNumber,
@@ -203,17 +213,19 @@ async function executeSearchFlights(args: Record<string, unknown>) {
         destination: params.destination,
         departureTime: flight.departureTime,
         arrivalTime: flight.arrivalTime,
-        historicalDelayRate: routeStats?.historicalDelayRate || 0.2,
-        reliabilityScore: routeStats?.reliabilityScore || 75,
+        historicalDelayRate: stats?.delayRate || 0.2,
+        reliabilityScore: stats?.reliabilityScore || 75,
+        weatherScore: 0,
+        routeFrequencyScore: 0.8,
+        airlinePerformanceScore: 0.8
       }
 
-      const riskAssessment = await calculateEnhancedRisk(riskInput)
+      const riskAssessment = await calculateEnhancedRisk(riskInput, currentDepartureDelayObj.averageDelayMinutes)
 
       return {
         ...flight,
-        riskScore: riskAssessment.riskScore,
+        riskScore: riskAssessment.overallScore, // mapped to score
         riskLevel: riskAssessment.riskLevel,
-        riskFactors: riskAssessment.riskFactors,
       }
     })
   )
@@ -221,10 +233,10 @@ async function executeSearchFlights(args: Record<string, unknown>) {
   return {
     success: true,
     data: {
-      flights: flightsWithRisk,
-      count: flightsWithRisk.length,
       route: `${params.origin} → ${params.destination}`,
       date: params.date,
+      count: flights.length,
+      flights: flightsWithRisk,
     },
   }
 }
@@ -232,9 +244,15 @@ async function executeSearchFlights(args: Record<string, unknown>) {
 async function executeAnalyzeRisk(args: Record<string, unknown>) {
   const origin = String(args.origin || '').toUpperCase()
   const destination = String(args.destination || '').toUpperCase()
+  const flightNumber = String(args.flightNumber || 'Unknown')
 
-  // Get route statistics
-  const stats = await getRouteStatistics(origin, destination)
+  // Get historical Kaggle data
+  const stats = await queryRouteDelays({ origin, destination })
+  
+  // Get live airport delays
+  const liveDelays = await getAirportDelays([origin, destination])
+  const originDelay = liveDelays?.delays.find(d => d.iata === origin)
+  const destDelay = liveDelays?.delays.find(d => d.iata === destination)
 
   if (!stats) {
     return {
@@ -243,70 +261,204 @@ async function executeAnalyzeRisk(args: Record<string, unknown>) {
     }
   }
 
-  // Calculate risk score
+  // Calculate live congestion/delay impact
+  const currentDepartureDelayObj = originDelay?.departures || { averageDelayMinutes: 0 }
+  const currentArrivalDelayObj = destDelay?.arrivals || { averageDelayMinutes: 0 }
+
+  // Use riskEngine (Mocking enhanced input, since we don't have weather here)
   const riskInput = {
-    flightNumber: String(args.flightNumber || 'Unknown'),
+    flightNumber,
     origin,
     destination,
     departureTime: new Date().toISOString(),
     arrivalTime: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
-    historicalDelayRate: stats.historicalDelayRate,
-    reliabilityScore: stats.reliabilityScore,
+    historicalDelayRate: stats.delayRate,
+    routeFrequencyScore: stats.reliabilityScore / 100,
+    airlinePerformanceScore: 0.8, // Fallback
+    weatherScore: 0, 
+    // we also inject simulated layover and duration
+    durationMinutes: 240,
+    layoverMinutes: 0,
+    isRedEye: false,
+    refundability: 'full' as const
   }
 
-  const riskAssessment = await calculateEnhancedRisk(riskInput)
+  const riskAssessment = await calculateEnhancedRisk(riskInput, currentDepartureDelayObj.averageDelayMinutes) // Passing delay config to congestion/aircraft count fallback
 
   return {
     success: true,
     data: {
       route: `${origin} → ${destination}`,
-      riskScore: riskAssessment.riskScore,
+      riskScore: riskAssessment.overallScore, // mapped to score
       riskLevel: riskAssessment.riskLevel,
-      factors: riskAssessment.riskFactors,
+      factors: riskAssessment.factors,
       historicalData: {
         totalFlights: stats.totalFlights,
-        delayRate: `${(stats.historicalDelayRate * 100).toFixed(1)}%`,
+        delayRate: `${(stats.delayRate * 100).toFixed(1)}%`,
         reliability: `${stats.reliabilityScore}/100`,
       },
-      recommendation: riskAssessment.aiExplanation,
+      liveAirportConditions: {
+        originAvgDelayMins: currentDepartureDelayObj.averageDelayMinutes,
+        destAvgDelayMins: currentArrivalDelayObj.averageDelayMinutes
+      },
+      recommendation: riskAssessment.summary,
     },
   }
 }
 
 async function executeGetWeather(args: Record<string, unknown>) {
-  const location = String(args.location || '')
+  const location = String(args.location || '').toUpperCase()
   const includeForecast = Boolean(args.forecast)
 
-  // This will be implemented when we create lib/openweather.ts
-  // For now, return mock data structure
-  return {
-    success: true,
-    data: {
-      location,
-      current: {
-        temperature: 28,
-        condition: 'Clear',
-        humidity: 45,
-        windSpeed: 12,
-        visibility: 10,
+  // Check if OpenWeather API is available
+  if (!isOpenWeatherAvailable()) {
+    return {
+      success: false,
+      error: 'Weather API not configured. OpenWeather API key required.',
+      data: null,
+    }
+  }
+
+  try {
+    // Get current weather for the airport
+    const weather = await getAirportWeather(location)
+    
+    if (!weather) {
+      return {
+        success: false,
+        error: `Weather data not available for ${location}. Please use a valid IATA airport code.`,
+        data: null,
+      }
+    }
+
+    // Calculate weather-related flight risk
+    const weatherRisk = calculateWeatherRisk(weather)
+    
+    // Determine travel impact
+    let flightRisk = 'low'
+    let recommendation = 'Good weather conditions for flying'
+    
+    if (weatherRisk >= 70) {
+      flightRisk = 'high'
+      recommendation = 'Significant flight delays/cancellations likely due to weather. Consider alternative dates.'
+    } else if (weatherRisk >= 40) {
+      flightRisk = 'medium'
+      recommendation = 'Weather may cause minor delays. Monitor flight status closely.'
+    } else if (weatherRisk >= 20) {
+      flightRisk = 'low'
+      recommendation = 'Minor weather impact possible, but flights should operate normally.'
+    }
+
+    return {
+      success: true,
+      data: {
+        location,
+        current: {
+          temperature: weather.temperature,
+          condition: weather.condition,
+          description: weather.description,
+          humidity: weather.humidity,
+          windSpeed: weather.windSpeed,
+          visibility: (weather.visibility / 1000).toFixed(1) + ' km',
+          pressure: weather.pressure,
+        },
+        weatherRiskScore: weatherRisk,
+        travelImpact: {
+          flightRisk,
+          recommendation,
+        },
+        timestamp: weather.timestamp,
       },
-      forecast: includeForecast ? [] : undefined,
-      travelImpact: {
-        flightRisk: 'low',
-        recommendation: 'Good weather for travel',
-      },
-    },
+    }
+  } catch (error) {
+    console.error('[executeGetWeather] Error:', error)
+    return {
+      success: false,
+      error: 'Failed to retrieve weather data',
+      data: null,
+    }
   }
 }
 
 async function executeSearchHotels(args: Record<string, unknown>) {
-  // This will integrate with TBO Hotel API
-  // For now, return structure
-  return {
-    success: true,
-    data: {
-      hotels: [],
-      message: 'Hotel search integration coming soon',
-    },
+  const location = String(args.location || '').toUpperCase()
+  const checkIn = String(args.checkIn || '')
+  const checkOut = String(args.checkOut || '')
+  const adults = Number(args.adults || 1)
+
+  // Check if TBO Hotel API is configured
+  if (!isTBOHotelAvailable()) {
+    return {
+      success: false,
+      error: 'Hotel API not configured. TBO Hotel credentials required.',
+      data: { hotels: [], message: 'Hotel search unavailable' },
+    }
+  }
+
+  // Validate inputs
+  if (!location || !checkIn || !checkOut) {
+    return {
+      success: false,
+      error: 'Missing required parameters: location, checkIn, checkOut',
+      data: { hotels: [] },
+    }
+  }
+
+  try {
+    // Search hotels using TBO Hotel API
+    const results = await searchHotels({
+      cityCode: location,
+      checkIn,
+      checkOut,
+      adults,
+      rooms: 1,
+      maxResults: 5,
+      nationality: 'IN',
+      currency: 'INR',
+    })
+
+    if (!results || results.hotels.length === 0) {
+      return {
+        success: true,
+        data: {
+          hotels: [],
+          message: `No hotels found for ${location} from ${checkIn} to ${checkOut}`,
+          totalFound: 0,
+        },
+      }
+    }
+
+    // Format hotels for AI response
+    const formattedHotels = results.hotels.map((hotel) => ({
+      name: hotel.hotelName,
+      address: hotel.address,
+      rating: hotel.rating + ' stars',
+      price: `${hotel.currency} ${hotel.minPrice.toLocaleString()} per night`,
+      refundable: hotel.refundable,
+      amenities: hotel.amenities.slice(0, 5).join(', ') || 'Standard amenities',
+      distanceFromAirport: hotel.distanceFromAirport 
+        ? `${hotel.distanceFromAirport.toFixed(1)} km` 
+        : 'Distance unavailable',
+    }))
+
+    return {
+      success: true,
+      data: {
+        hotels: formattedHotels,
+        totalFound: results.totalCount,
+        location,
+        checkIn,
+        checkOut,
+        message: `Found ${results.totalCount} hotels in ${location}. Showing top ${formattedHotels.length}.`,
+        searchId: results.searchId,
+      },
+    }
+  } catch (error) {
+    console.error('[executeSearchHotels] Error:', error)
+    return {
+      success: false,
+      error: 'Failed to search hotels. Please try again.',
+      data: { hotels: [] },
+    }
   }
 }

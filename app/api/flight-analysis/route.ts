@@ -11,7 +11,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { fetchOpenSkyCongestion, type BoundingBox } from "@/lib/opensky";
+// OpenSky removed
 import {
   calculateEnhancedRisk,
   type EnhancedRiskInput,
@@ -29,7 +29,7 @@ interface FlightAnalysisRequest {
   routeFrequencyScore?: number;
   airlinePerformanceScore?: number;
   weatherDetails?: string;
-  boundingBox?: BoundingBox;
+  boundingBox?: any;
   /** Enhanced fields */
   refundability?: RefundabilityLevel;
   durationMinutes?: number;
@@ -138,7 +138,7 @@ export async function POST(
     } = validation.data;
 
     // Fetch OpenSky congestion (graceful fallback)
-    const congestion = await fetchOpenSkyCongestion(boundingBox);
+    const congestion = null; // OpenSky removed
     const openSkyAvailable = congestion !== null;
 
     if (!openSkyAvailable) {
@@ -159,7 +159,7 @@ export async function POST(
     };
 
     // Calculate enhanced risk
-    const riskAssessment = calculateEnhancedRisk(riskInput, congestion?.aircraftCount);
+    const riskAssessment = calculateEnhancedRisk(riskInput);
 
     return NextResponse.json({
       success: true,

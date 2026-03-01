@@ -201,7 +201,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<ChatRespo
 
 export async function GET() {
   return NextResponse.json({
-    service: 'TravelGuardian AI Chat',
+    service: 'FlightRiskRadar AI Chat',
     status: isGroqAvailable() ? 'available' : 'unavailable',
     model: GROQ_CONFIG.model,
     tools: AI_TOOLS.length,

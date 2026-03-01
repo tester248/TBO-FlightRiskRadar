@@ -1,7 +1,7 @@
 /**
  * lib/riskEngine.ts
  *
- * Core risk scoring engine for TravelGuardian AI.
+ * Core risk scoring engine for FlightRiskRadar.
  *
  * Pure computation — no network calls, no database access.
  * All external data must be fetched upstream and passed in as arguments.
@@ -15,7 +15,7 @@
  *   Route reliability / frequency         →  0.20
  *   Airline on-time performance           →  0.10
  *
- * Congestion score is additive (0–15) and comes from OpenSky aircraft density.
+ * Congestion score is additive (0–15) and comes from AeroDataBox aircraft density.
  */
 
 // ─────────────────────────────────────────────────────────
@@ -42,7 +42,7 @@ export interface RiskAssessment {
   riskLevel: "Low" | "Medium" | "High";
   /** Breakdown of individual risk factors */
   factors: RiskFactors;
-  /** Congestion details (null when OpenSky was unavailable) */
+  /** Congestion details (null when AeroDataBox was unavailable) */
   congestion: CongestionRiskDetail | null;
   /** Plain-language summary */
   summary: string;
@@ -62,7 +62,7 @@ export interface RiskFactors {
 
 /** Congestion contribution metadata */
 export interface CongestionRiskDetail {
-  /** Number of aircraft detected by OpenSky */
+  /** Number of aircraft detected by AeroDataBox */
   aircraftCount: number;
   /** Additive points contributed by congestion (0–15) */
   congestionScore: number;
@@ -144,7 +144,7 @@ export function calculateCongestionRisk(aircraftCount: number): number {
  * Computes a full risk assessment from structured inputs.
  *
  * @param input           Factor data collected upstream.
- * @param aircraftCount   Aircraft count from OpenSky (undefined = unavailable).
+ * @param aircraftCount   Aircraft count from AeroDataBox (undefined = unavailable).
  * @returns               Complete risk assessment with breakdown.
  */
 export function calculateRisk(

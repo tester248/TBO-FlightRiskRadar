@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'Live Intelligence – TravelGuardian AI',
+  title: 'Live Intelligence – FlightRiskRadar',
   description: 'Real-time flight tracking with risk intelligence overlay.',
 }
 

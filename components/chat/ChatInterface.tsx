@@ -77,7 +77,7 @@ export function ChatInterface({ isOpen, onClose }: ChatInterfaceProps) {
               </svg>
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-neutral-100">TravelGuardian AI</h2>
+              <h2 className="text-sm font-semibold text-neutral-100">FlightRiskRadar</h2>
               <p className="text-xs text-neutral-400">Your intelligent travel assistant</p>
             </div>
           </div>
@@ -114,7 +114,7 @@ export function ChatInterface({ isOpen, onClose }: ChatInterfaceProps) {
                 </svg>
               </div>
               <h3 className="text-lg font-semibold text-neutral-100 mb-2">
-                Welcome to TravelGuardian AI
+                Welcome to FlightRiskRadar
               </h3>
               <p className="text-sm text-neutral-400 mb-6 max-w-md">
                 I can help you search flights, analyze risks, check weather, find hotels, and plan complete trips using real-time data.
@@ -243,14 +243,14 @@ function ChatMessageComponent({ message }: { message: ChatMessage }) {
 
 // ─── Tool Result Card ───────────────────────────────────────────────────────
 
-function ToolResultCard({ tool }: { tool: ChatMessage['tool_calls'][number] }) {
+function ToolResultCard({ tool }: { tool: NonNullable<ChatMessage["tool_calls"]>[number] }) {
   const result = tool.result as any
 
   return (
     <Card className="!bg-neutral-900/50 !border-neutral-700">
       <div className="p-3">
         <div className="flex items-center gap-2 mb-2">
-          <Badge variant="secondary" className="text-xs">
+          <Badge variant="default" className="text-xs">
             {tool.name}
           </Badge>
         </div>

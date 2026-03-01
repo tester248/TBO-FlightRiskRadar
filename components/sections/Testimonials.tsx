@@ -3,7 +3,7 @@ import { SectionContainer, SectionHeading } from '@/components/ui/SectionContain
 const testimonials = [
   {
     quote:
-      'TravelGuardian warned me about a 3-hour delay on my Emirates flight — two hours before the airline even notified me. I rebooked in time to make my connection.',
+      'FlightRiskRadar warned me about a 3-hour delay on my Emirates flight — two hours before the airline even notified me. I rebooked in time to make my connection.',
     name: 'Priya Mehta',
     title: 'Frequent Flyer · 48 trips/year',
     avatar: 'PM',
@@ -19,7 +19,7 @@ const testimonials = [
   },
   {
     quote:
-      'I used to just cross my fingers before every flight. Now I check TravelGuardian first — it\'s like having a personal operations center. The risk scores are incredibly accurate.',
+      'I used to just cross my fingers before every flight. Now I check FlightRiskRadar first — it\'s like having a personal operations center. The risk scores are incredibly accurate.',
     name: 'Sarah Williams',
     title: 'Digital Nomad · 23 countries',
     avatar: 'SW',
@@ -33,7 +33,7 @@ export function Testimonials() {
       <SectionHeading
         eyebrow="What travelers say"
         title="Trusted by thousands of smart travelers"
-        description="From frequent flyers to corporate travel managers, TravelGuardian delivers peace of mind."
+        description="From frequent flyers to corporate travel managers, FlightRiskRadar delivers peace of mind."
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchFlightTrack } from '@/lib/flightTrackingProvider'
-import { fetchOpenSkyAircraft, isIcao24Hex } from '@/lib/opensky'
+// OpenSky Removed
 import {
   simulateFlightTrack,
   autoProgress,
@@ -155,11 +155,11 @@ export async function POST(request: NextRequest) {
     }
 
     const { flightNumber, date } = validation
-    const isHex = isIcao24Hex(flightNumber)
+    const isHex = false;
 
     // ── 1. Try OpenSky for ICAO24 hex codes (real ADS-B) ────────
     if (isHex) {
-      const osData = await fetchOpenSkyAircraft(flightNumber)
+      const osData: any = null;
       if (osData && (osData.latitude !== 0 || osData.longitude !== 0) && !osData.onGround) {
         const trackData: FlightTrackData = {
           latitude: osData.latitude,

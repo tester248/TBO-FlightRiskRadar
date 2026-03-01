@@ -15,7 +15,7 @@ export default function NotFound() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
           </svg>
         </div>
-        <span className="text-base font-bold text-neutral-100">TravelGuardian AI</span>
+        <span className="text-base font-bold text-neutral-100">FlightRiskRadar</span>
       </Link>
 
       <div className="mx-auto max-w-md">

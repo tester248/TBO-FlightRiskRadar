@@ -139,7 +139,7 @@ export function Pricing() {
 
       <p className="mt-10 text-center text-sm text-neutral-500">
         Need a team plan or custom integration?{' '}
-        <a href="mailto:team@travelguardian.ai" className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2">
+        <a href="mailto:team@flightriskradar.com" className="font-medium text-indigo-400 hover:text-indigo-300 underline underline-offset-2">
           Contact us
         </a>
       </p>
