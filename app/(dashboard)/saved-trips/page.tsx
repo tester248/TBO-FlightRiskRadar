@@ -15,7 +15,7 @@ interface SavedTrip {
   destination: string
   date: string
   riskScore: number
-  riskLevel: 'low' | 'medium' | 'high' | 'critical'
+  riskLevel: 'Low' | 'Medium' | 'High'
   airline: string
   savedAt: string
 }
@@ -28,8 +28,8 @@ interface RiskHistoryEntry {
 
 interface TrendAnalysis {
   averageRisk: number
-  highestRisk: number
-  lowestRisk: number
+  highestRisk: { score: number; flightNumber: string; date: string }
+  lowestRisk: { score: number; flightNumber: string; date: string }
   totalTrips: number
   trendDirection: 'improving' | 'worsening' | 'stable'
   recentAverage: number
@@ -148,8 +148,16 @@ export default function SavedTripsPage() {
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <StatCard label="Total Trips" value={String(data.trends.totalTrips)} />
             <StatCard label="Average Risk" value={`${data.trends.averageRisk}%`} sub="Across all trips" />
-            <StatCard label="Highest Risk" value={`${data.trends.highestRisk}%`} />
-            <StatCard label="Lowest Risk" value={`${data.trends.lowestRisk}%`} />
+            <StatCard
+              label="Highest Risk"
+              value={`${data.trends.highestRisk.score}%`}
+              sub={`${data.trends.highestRisk.flightNumber} · ${data.trends.highestRisk.date}`}
+            />
+            <StatCard
+              label="Lowest Risk"
+              value={`${data.trends.lowestRisk.score}%`}
+              sub={`${data.trends.lowestRisk.flightNumber} · ${data.trends.lowestRisk.date}`}
+            />
             <div className="rounded-xl border border-neutral-800 bg-neutral-800/70 p-4">
               <p className="text-xs text-neutral-400">Trend</p>
               <p className={cn('mt-1 text-xl font-bold capitalize', trendColor)}>
@@ -219,7 +227,7 @@ export default function SavedTripsPage() {
                   <CardDescription>{filteredTrips.length} trips</CardDescription>
                 </div>
                 <div className="flex items-center gap-1">
-                  {['all', 'low', 'medium', 'high', 'critical'].map(f => (
+                  {['all', 'Low', 'Medium', 'High'].map(f => (
                     <button
                       key={f}
                       onClick={() => setFilter(f)}
@@ -243,14 +251,12 @@ export default function SavedTripsPage() {
                 <div className="space-y-2">
                   {filteredTrips.map(trip => {
                     const riskColor =
-                      trip.riskLevel === 'critical' ? 'text-red-400' :
-                      trip.riskLevel === 'high' ? 'text-orange-400' :
-                      trip.riskLevel === 'medium' ? 'text-amber-400' :
+                      trip.riskLevel === 'High' ? 'text-orange-400' :
+                      trip.riskLevel === 'Medium' ? 'text-amber-400' :
                       'text-emerald-400'
                     const badgeVariant =
-                      trip.riskLevel === 'critical' ? 'danger' as const :
-                      trip.riskLevel === 'high' ? 'warning' as const :
-                      trip.riskLevel === 'medium' ? 'warning' as const :
+                      trip.riskLevel === 'High' ? 'warning' as const :
+                      trip.riskLevel === 'Medium' ? 'warning' as const :
                       'success' as const
                     return (
                       <div
