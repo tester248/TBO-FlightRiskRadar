@@ -240,7 +240,15 @@ async function executeSearchFlights(args: Record<string, unknown>) {
   }
 
   // Search TBO flights
-  const flights = await searchTBOFlights(params)
+  let flights: any[] = []
+  try {
+    flights = await searchTBOFlights(params)
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Flight search failed',
+    }
+  }
 
   if (!flights || flights.length === 0) {
     return {
