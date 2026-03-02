@@ -178,6 +178,16 @@ The flagship feature. Two search modes — no manual origin/destination required
 │ • 5-day forecast│  │ • City search   │
 │ • Weather risk  │  │ • Recovery opts │
 └─────────────────┘  └─────────────────┘
+
+┌─────────────────┐  ┌─────────────────┐  ┌──────────────────┐
+│  FAA NASSTATUS  │  │  gpsjam.org     │  │  US State Dept   │
+│  (no key)       │  │  (no key)       │  │  Travel Advisory │
+│                 │  │                 │  │  RSS (no key)    │
+│ • Ground stops  │  │ • GNSS hex grid │  │ • Level 1–4      │
+│ • Ground delays │  │ • Interference  │  │ • Per-country    │
+│ • US airports   │  │   % by region   │  │   risk score     │
+│ • risk score    │  │ • risk score    │  │                  │
+└─────────────────┘  └─────────────────┘  └──────────────────┘
 ```
 
 ### Risk Score Formula
@@ -216,7 +226,6 @@ Supplementary (15% combined, averaged across 7 factors):
 | **AeroDataBox** (RapidAPI) | Live positions, delays, flight lookup | `RAPIDAPI_KEY` | 500 req/month |
 | **OpenWeather** | 5-day weather forecast | `OPENWEATHER_API_KEY` | 1,000 req/day |
 | **Groq** | Llama 3.3 70B inference | `GROQ_API_KEY` | 14,400 req/day |
-| **AviationStack** | Live dashboard flight feed | `AVIATIONSTACK_API_KEY` | 100 req/month (HTTP only) |
 | **Supabase** | Auth + flight history | `NEXT_PUBLIC_SUPABASE_URL` / `ANON_KEY` | 500 MB · 2 GB transfer |
 | **FAA NASSTATUS** | US airport ground stops / delays | None | Unlimited |
 | **US State Dept RSS** | Travel advisory levels by country | None | Unlimited |
