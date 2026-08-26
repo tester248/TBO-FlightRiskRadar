@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/travelguardian?schema=public
+      JWT_SECRET: test-secret-1234567890
+      JWT_REFRESH_SECRET: test-refresh-secret-1234567890
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+      GROQ_API_KEY: test-groq-key
+      OPENWEATHER_API_KEY: test-openweather-key
+      RAPIDAPI_KEY: test-rapidapi-key
+      TBO_AIR_CLIENT_ID: test-client-id
+      TBO_AIR_USERNAME: test-username
+      TBO_AIR_PASSWORD: test-password
+      TBO_HOTEL_USERNAME: test-hotel-user
+      TBO_HOTEL_PASSWORD: test-hotel-pass
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Skip lint (no ESLint config in repo)
+        run: npm run lint
+
+      - name: Build app
+        run: npm run build
